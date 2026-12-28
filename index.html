@@ -124,6 +124,15 @@
   #cancelPlace.show { display: block; }
   .helpBody { font-size: 12px; color: #b9bec5; line-height: 1.75; margin-top: 7px; }
   kbd { background: #1c1e21; border: 1px solid #4a4d52; border-radius: 4px; padding: 0 5px; font-size: 11px; font-family: inherit; }
+  /* 참고 이미지 상세 뷰어 — 우측 끝 닫기 화살표 */
+  #refViewer { display: none; position: fixed; inset: 0; z-index: 60; background: rgba(8,9,11,.93); align-items: center; justify-content: center; }
+  #refViewer.open { display: flex; }
+  #refViewer img { max-width: calc(100vw - 120px); max-height: 92vh; object-fit: contain; border-radius: 10px; }
+  #refViewerClose {
+    position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
+    width: 54px; height: 54px; border-radius: 50%; font-size: 26px; line-height: 1;
+    background: rgba(38,40,44,.95); border: 1px solid #ffd166; color: #ffd166;
+  }
 </style>
 </head>
 <body>
@@ -168,7 +177,7 @@
     </details>
 
     <details open>
-      <summary>구조 요소 (문·창문·통창·빌트인)</summary>
+      <summary>구조 요소 (문·창문·통창·빌트인·콘센트·스위치)</summary>
       <div class="row3">
         <div><label>종류</label>
           <select id="elType">
@@ -176,6 +185,8 @@
             <option value="window">창문</option>
             <option value="glassDoor">통창 (베란다)</option>
             <option value="builtIn">빌트인</option>
+            <option value="outlet">콘센트</option>
+            <option value="switch">전등 스위치</option>
           </select>
         </div>
       </div>
@@ -201,6 +212,10 @@
           <div><label>너비</label><input type="number" id="edW" step="5"></div>
           <div><label>높이</label><input type="number" id="edH" step="5"></div>
           <div id="edDepthWrap"><label>깊이</label><input type="number" id="edDepth" step="5"></div>
+        </div>
+        <div class="row3" id="edDoorRow" style="display:none">
+          <div><label>빌트인 문</label><select id="edDoorStyle"><option value="swing">여닫이</option><option value="sliding">미닫이</option></select></div>
+          <div><label>문 상태</label><select id="edOpen"><option value="0">닫힘</option><option value="1">열림</option></select></div>
         </div>
         <div class="colorRow"><span>색</span><input type="color" id="edColor"><button class="mini danger" id="edDelete">삭제</button></div>
       </div>
@@ -249,22 +264,33 @@
     </details>
 
     <details>
+      <summary>방 프리셋 (저장한 방)</summary>
+      <div class="note" style="font-size:11.5px;color:#8a9099;margin-top:6px;line-height:1.5">현재 방 크기·색과 구조 요소(문·창문·빌트인·콘센트·스위치)를 이름으로 저장해두어요. 가구 배치는 그대로 두고 방만 갈아입힐 때 써.</div>
+      <div style="display:flex;gap:6px;margin-top:6px"><input type="text" id="rpName" placeholder="예: 침실, 서재" style="flex:1"><button class="mini" id="rpSave">💾 저장</button></div>
+      <div id="roomPresetList" style="margin-top:6px"></div>
+    </details>
+
+    <details>
       <summary>조작법</summary>
       <div class="helpBody">
         가구/요소를 클릭하면 선택돼 — 드래그로 움직이고 사이드바에서 숫자로 세밀 조정.<br>
-        <kbd>방향키</kbd> 10cm 이동 · <kbd>Shift</kbd>+<kbd>방향키</kbd> 1cm 미세 조정<br>
+        빈 공간 드래그 = 뷰 이동 · 휠/손가락 벌리기 = 그 지점 기준 확대축소<br>
+        두 손가락 비틀기 = 회전, 위아래 = 기울이기 · 컴퓨터는 오른쪽 드래그 또는 <kbd>Shift</kbd>+드래그<br>
+        <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> 10cm 이동 · <kbd>Shift</kbd>+방향키 1cm 미세 조정 · ⌂ 버튼 = 최초 뷰 복귀<br>
         <kbd>Q</kbd>/<kbd>E</kbd> 가구 15° 회전 · <kbd>X</kbd> 선택한 것 삭제<br>
-        <kbd>[</kbd>/<kbd>]</kbd> 뷰 45° 회전 · 마우스 휠 확대/축소<br>
+        구조 요소는 "🎯 벽에 배치하기" → 벽 위 초록 자리 탭. 빌트인 문은 여닫이/미닫이 + 열림 확인 가능.<br>
         가구가 겹치면 겹치는 부분만 붉게 보여줘요.<br>
         쇼핑몰 제품 페이지 URL을 넣으면 제품 이미지가 자동으로 가져와져.<br>
         벽은 보는 쪽에 오면 자동으로 숨겨져 (인형의 방처럼).<br>
-        방·가구·배치는 이 브라우저에 자동 저장. 프리셋도 그렇게 저장돼.
+        방·가구·배치는 이 브라우저에 자동 저장. 가구 프리셋·방 프리셋도 그렇게 저장돼.
       </div>
     </details>
 
     <div id="status"></div>
   </div>
 </div>
+
+<div id="refViewer"><img id="refViewerImg" alt="참고 이미지 상세"><button id="refViewerClose" title="닫기">❮</button></div>
 
 <script src="three.min.js"></script>
 <script>
@@ -334,6 +360,8 @@ scene.background = new THREE.Color(0x14161a);
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 500);
 const ISO_PITCH = Math.atan(1 / Math.sqrt(2)); // 약 35.26도 — 표준 아이소 각도
 let isoYaw = Math.PI / 4;
+let isoPitch = ISO_PITCH;          // 두 손가락/오른쪽 드래그로 기울이기 가능
+const camTarget = { x: 0, z: 0 };  // 뷰가 보는 바닥 점 (드래그 패닝)
 let isoZoom = 5; // frustum 반높이 (m)
 scene.add(new THREE.HemisphereLight(0xffffff, 0x6a707c, 0.9));
 const dirLight = new THREE.DirectionalLight(0xffffff, 0.55);
@@ -342,9 +370,14 @@ scene.add(dirLight);
 
 function updateIsoCamera() {
   const dist = 80;
-  const cp = Math.cos(ISO_PITCH), sp = Math.sin(ISO_PITCH);
-  camera.position.set(Math.sin(isoYaw) * cp * dist, sp * dist, Math.cos(isoYaw) * cp * dist);
-  camera.lookAt(0, 0, 0);
+  const cp = Math.cos(isoPitch), sp = Math.sin(isoPitch);
+  camera.position.set(camTarget.x + Math.sin(isoYaw) * cp * dist, sp * dist, camTarget.z + Math.cos(isoYaw) * cp * dist);
+  camera.lookAt(camTarget.x, 0, camTarget.z);
+}
+function clampCamTarget() {
+  const mx = state.room.w / 200 + 4, mz = state.room.d / 200 + 4;
+  camTarget.x = Math.max(-mx, Math.min(mx, camTarget.x));
+  camTarget.z = Math.max(-mz, Math.min(mz, camTarget.z));
 }
 function fitZoom() {
   isoZoom = Math.max(state.room.w, state.room.d) / 100 * 0.62 + 0.9;
@@ -401,7 +434,7 @@ function buildRoom() {
   rebuildElements();
 }
 function updateWallVisibility() {
-  const cd = camera.position.clone().normalize(); // target = origin
+  const cd = camera.position.clone().sub(new THREE.Vector3(camTarget.x, 0, camTarget.z)).normalize();
   for (let i = 0; i < 4; i++) {
     if (!wallGroups[i]) continue;
     const n = WALL_NRM[i];
@@ -414,7 +447,9 @@ const EL_DEFAULTS = {
   door: { w: 100, h: 220, sill: 0 },
   window: { w: 130, h: 140, sill: 90 },
   glassDoor: { w: 200, h: 220, sill: 0 },
-  builtIn: { w: 240, h: 240, sill: 0, depth: 60 }
+  builtIn: { w: 240, h: 240, sill: 0, depth: 60 },
+  outlet: { w: 11, h: 11, sill: 30 },
+  switch: { w: 9, h: 9, sill: 120 }
 };
 function elemPlacement(el) {
   const halfW = state.room.w / 2, halfD = state.room.d / 2;
@@ -439,16 +474,57 @@ function buildElemMesh(el) {
   let mesh;
   if (el.type === 'builtIn') {
     const dp = (el.depth || 60) / 100;
-    // 벽에서 dp 만큼 안쪽으로 돌출
+    // 벽 안에 박는 빌트인: 몸체는 벽 표면 뒤(밖)로, 앞면만 벽에 붙임
     const geo = new THREE.BoxGeometry(
       el.wall === 2 || el.wall === 3 ? dp : Wm, Hm, el.wall === 2 || el.wall === 3 ? Wm : dp);
     mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: col }));
-    mesh.position.set(p.x + p.nx * (dp / 2 + 0.01), (el.sill || 0) / 100 + Hm / 2, p.z + p.nz * (dp / 2 + 0.01));
+    mesh.position.set(p.x - p.nx * (dp / 2 - 0.005), (el.sill || 0) / 100 + Hm / 2, p.z - p.nz * (dp / 2 - 0.005));
+    // 문: 여닫이(swing)/미닫이(sliding) 선택 + 열림 상태 — 로컬 공간 그룹(+z=방 안)으로 벽 무관 계산
+    const dg = new THREE.Group();
+    dg.position.set(p.x + p.nx * 0.012, (el.sill || 0) / 100, p.z + p.nz * 0.012);
+    dg.rotation.y = [0, Math.PI, -Math.PI / 2, Math.PI / 2][el.wall | 0] || 0;
+    const pw = Math.max(0.1, Wm - 0.06), ph = Math.max(0.1, Hm - 0.06);
+    const panelMat = new THREE.MeshLambertMaterial({ color: col.clone().lerp(new THREE.Color('#ffffff'), 0.14) });
+    const handleMat = new THREE.MeshLambertMaterial({ color: 0x3a3d42 });
+    if ((el.doorStyle || 'swing') === 'sliding') {
+      // 미닫이: 패널 2장이 레일로 겹침 — 열림이면 왼쪽 패널이 앞 레일로 이동
+      const leafW = pw / 2 + 0.03;
+      const panL = new THREE.Mesh(new THREE.BoxGeometry(leafW, ph, 0.02), panelMat);
+      const panR = new THREE.Mesh(new THREE.BoxGeometry(leafW, ph, 0.02), panelMat);
+      panL.position.set(-pw / 4, ph / 2 + 0.03, 0.034);
+      panR.position.set(pw / 4, ph / 2 + 0.03, 0.014);
+      if (el.open) panL.position.x += pw / 2;
+      const hL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.14, 0.035), handleMat);
+      hL.position.set(leafW / 2 - 0.06, 0, 0.025); panL.add(hL);
+      dg.add(panL); dg.add(panR);
+    } else {
+      // 여닫이: 경첩이 바깥 끝 2란 — 열림이면 양쪽 패널이 방 안으로 90도 열림
+      const leafW = pw / 2 - 0.01;
+      [-1, 1].forEach(side => {
+        const pivot = new THREE.Group();
+        pivot.position.set(side * pw / 2, 0.03, 0.014);
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(leafW, ph, 0.025), panelMat);
+        leaf.position.set(-side * leafW / 2, ph / 2, 0);
+        pivot.add(leaf);
+        const hd = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.14, 0.035), handleMat);
+        hd.position.set(-side * (leafW - 0.06), ph / 2, 0.03);
+        pivot.add(hd);
+        if (el.open) pivot.rotation.y = side * Math.PI / 2;
+        dg.add(pivot);
+      });
+    }
+    g.add(dg);
   } else if (el.type === 'window' || el.type === 'glassDoor') {
     const th = 0.045;
     const geo = el.wall === 2 || el.wall === 3 ? new THREE.BoxGeometry(th, Hm, Wm) : new THREE.BoxGeometry(Wm, Hm, th);
     mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: col, transparent: true, opacity: el.type === 'glassDoor' ? 0.38 : 0.6 }));
     mesh.position.set(p.x + p.nx * 0.035, (el.sill || 0) / 100 + Hm / 2, p.z + p.nz * 0.035);
+  } else if (el.type === 'outlet' || el.type === 'switch') {
+    // 콘센트·스위치: 벽에 붙는 얇은 플레이트
+    const th = 0.03;
+    const geo = el.wall === 2 || el.wall === 3 ? new THREE.BoxGeometry(th, Hm, Wm) : new THREE.BoxGeometry(Wm, Hm, th);
+    mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: col }));
+    mesh.position.set(p.x + p.nx * 0.02, (el.sill || 0) / 100 + Hm / 2, p.z + p.nz * 0.02);
   } else { // door
     const th = 0.06;
     const geo = el.wall === 2 || el.wall === 3 ? new THREE.BoxGeometry(th, Hm, Wm) : new THREE.BoxGeometry(Wm, Hm, th);
@@ -458,7 +534,8 @@ function buildElemMesh(el) {
   const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0x22252a, transparent: true, opacity: 0.5 }));
   edges.position.copy(mesh.position);
   g.add(mesh); g.add(edges);
-  mesh.userData.elementId = el.id;
+  // 모든 하위 메쉬(빌트인 문판·손잡이 포함)에 id 스탬프 — 클릭 픽 대상
+  g.traverse(c => { if (c.isMesh) c.userData.elementId = el.id; });
   g.userData.elementId = el.id;
   return g;
 }
@@ -499,9 +576,11 @@ function wallHitInfo(ndc) {
   return { wall: wi, t: Math.round(t) };
 }
 function elemValidFor(draft, excludeId) {
-  const len = (draft.wall === 2 || draft.wall === 3) ? state.room.d : state.room.w;
+  const len = (draft.wall === 0 || draft.wall === 1) ? state.room.w : state.room.d;
   if (draft.t - draft.w / 2 < 5 || draft.t + draft.w / 2 > len - 5) return false;
   if ((draft.sill || 0) + draft.h > state.room.h) return false;
+  // 콘센트·스위치는 다른 요소 앞(같은 벽)에 있어도 설치 가능 — 겹침 검사 제외
+  if (draft.type === 'outlet' || draft.type === 'switch') return true;
   for (const el of state.elements) {
     if (el.id === excludeId || (el.wall | 0) !== draft.wall) continue;
     if (Math.abs(el.t - draft.t) < (el.w + draft.w) / 2 + 5) return false; // 같은 벽 겹침 방지(5cm 간격)
@@ -538,6 +617,7 @@ function updatePlaceFromEvent(e) {
   placeMode.ghost = g;
 }
 function startPlaceMode(draft, isNew, origId) {
+  if (placeMode) exitPlaceMode(); // 이전 고스트 정리 — 배치 버튼 재클릭 시 실패한 고스트가 화면에 남는 버그 수정
   placeMode = { draft, ghost: null, valid: false, isNew, origId: origId || null };
   $('cancelPlace').classList.add('show');
   say(isNew ? '벽을 탭해서 놓아요 — 초록은 설치 가능, 빨강은 안 돼요. 취소는 아래 ❌.'
@@ -754,8 +834,35 @@ function deselectAll() { selItemId = null; selElemId = null; applyHighlights(); 
 
 let downInfo = null;
 let elemDragPending = null; // { id, sx, sy } — 요소 탭/드래그 구분
+const activePointers = new Map(); // pointerId -> {x,y} (두 손가락 제스처용)
+let camGesture = null;  // 두 손가락: 확대/축소 + 회전 + 기울이기
+let rotateDrag = null;  // 오른쪽 드래그 또는 Shift+드래그: 회전/기울이기
+let panState = null;    // 빈 공간 드래그 = 뷰 패닝
+function pinchInfo() {
+  const pts = Array.from(activePointers.values());
+  const dx = pts[0].x - pts[1].x, dy = pts[0].y - pts[1].y;
+  return { d: Math.max(24, Math.hypot(dx, dy)), mx: (pts[0].x + pts[1].x) / 2, my: (pts[0].y + pts[1].y) / 2, ang: Math.atan2(dy, dx) };
+}
+// 줌을 client 좌표cx,cy 기준으로 — 그 점이 화면에서 움직이지 않게 (사진/지도 뷰 확대축소 느낌)
+function zoomAroundClient(cx, cy, newZoom) {
+  const ndc = ndcFromEvent({ clientX: cx, clientY: cy });
+  const before = planeHitCm(ndc);
+  isoZoom = Math.max(0.8, Math.min(30, newZoom));
+  resize();
+  const after = planeHitCm(ndc);
+  if (before && after) { camTarget.x += (before.x - after.x) / 100; camTarget.z += (before.z - after.z) / 100; clampCamTarget(); }
+}
+renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
 renderer.domElement.addEventListener('pointerdown', e => {
-  if (e.button !== 0 && e.pointerType === 'mouse') return;
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (activePointers.size === 2) { // 두 손가락: 진행 중 조작 취소 → 카메라 제스처
+    dragState = null; elemDragPending = null; panState = null; rotateDrag = null; downInfo = null;
+    const pi = pinchInfo();
+    camGesture = { d0: pi.d, ang0: pi.ang, my0: pi.my, yaw0: isoYaw, pitch0: isoPitch, zoom0: isoZoom };
+    return;
+  }
+  if (e.button === 2 || (e.button === 0 && e.shiftKey)) { rotateDrag = { lx: e.clientX, ly: e.clientY }; return; }
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (placeMode) { updatePlaceFromEvent(e); return; } // 배치 모드: 만나는 지점에 미리보기
   const pick = pickAt(ndcFromEvent(e));
   downInfo = { x: e.clientX, y: e.clientY, pick };
@@ -771,6 +878,20 @@ renderer.domElement.addEventListener('pointerdown', e => {
   }
 });
 renderer.domElement.addEventListener('pointermove', e => {
+  if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (camGesture && activePointers.size >= 2) { // 두 손가락: 중간점 줌 + 비틀기 회전 + 세로 기울이기
+    const pi = pinchInfo();
+    zoomAroundClient(pi.mx, pi.my, camGesture.zoom0 * (camGesture.d0 / pi.d));
+    isoYaw = camGesture.yaw0 + (pi.ang - camGesture.ang0);
+    isoPitch = Math.max(0.28, Math.min(1.45, camGesture.pitch0 + (pi.my - camGesture.my0) * 0.004));
+    return;
+  }
+  if (rotateDrag) { // 오른쪽/Shift 드래그: 회전 + 기울이기
+    isoYaw += (e.clientX - rotateDrag.lx) * 0.006;
+    isoPitch = Math.max(0.28, Math.min(1.45, isoPitch + (e.clientY - rotateDrag.ly) * 0.004));
+    rotateDrag.lx = e.clientX; rotateDrag.ly = e.clientY;
+    return;
+  }
   if (placeMode) { updatePlaceFromEvent(e); return; }
   if (elemDragPending && !dragState) {
     const dx = e.clientX - elemDragPending.sx, dy = e.clientY - elemDragPending.sy;
@@ -798,11 +919,35 @@ renderer.domElement.addEventListener('pointermove', e => {
     }
     return;
   }
+  // 빈 공간 드래그 → 뷰 패닝 (6px 넘으면 패닝, 미만이면 탭으로 취급)
+  if (downInfo && !downInfo.pick) {
+    const dx = e.clientX - downInfo.x, dy = e.clientY - downInfo.y;
+    if (!panState && dx * dx + dy * dy > 36) {
+      const h0 = planeHitCm(ndcFromEvent({ clientX: downInfo.x, clientY: downInfo.y }));
+      if (h0) panState = { hx: h0.x / 100, hz: h0.z / 100, tx: camTarget.x, tz: camTarget.z };
+      renderer.domElement.style.cursor = 'grabbing';
+    }
+    if (panState) {
+      const hit = planeHitCm(ndcFromEvent(e));
+      if (hit) {
+        camTarget.x = panState.tx + (panState.hx - hit.x / 100);
+        camTarget.z = panState.tz + (panState.hz - hit.z / 100);
+        clampCamTarget();
+      }
+      return;
+    }
+  }
   const pick = pickAt(ndcFromEvent(e));
   renderer.domElement.style.cursor = pick ? 'pointer' : 'default';
 });
 renderer.domElement.addEventListener('pointerup', e => {
+  const wasGesture = !!camGesture;
+  activePointers.delete(e.pointerId);
+  if (camGesture && activePointers.size < 2) camGesture = null;
+  const wasRotate = !!rotateDrag;
+  rotateDrag = null;
   if (placeMode) {
+    if (wasGesture) return; // 카메라 제스처 중 손가락 뗌 — 탭으로 취급하지 않음
     updatePlaceFromEvent(e);
     const hasGhost = !!(placeMode.ghost && placeMode.ghost.visible);
     if (!placeMode.isNew) { // 기존 요소 이동: 뗄 때 무조건 종료
@@ -812,9 +957,14 @@ renderer.domElement.addEventListener('pointerup', e => {
     }
     if (hasGhost && placeMode.valid) commitPlace();
     else if (hasGhost) say("여기는 안 돼요 — 벽 끝이나 다른 요소랑 겹치거나 천장보다 높아요.", 4000); // 잘못된 자리: 배치 모드 유지, 재시도
+    else say('벽 위에서 탭해야 놓여요. 안 보이는 벽은 두 손가락 또는 오른쪽 드래그로 뷰를 돌려주세요.', 5000);
     return;
   }
+  const wasPanning = !!panState;
+  panState = null;
+  renderer.domElement.style.cursor = 'default';
   const movedFar = downInfo && (Math.abs(e.clientX - downInfo.x) > 4 || Math.abs(e.clientY - downInfo.y) > 4);
+  if (wasPanning || wasRotate) { dragState = null; downInfo = null; elemDragPending = null; return; } // 패닝/회전 뗌은 선택 해제 안 함
   if (dragState && !dragState.moved) selectItem(dragState.id);
   else if (!movedFar && downInfo && downInfo.pick) {
     if (downInfo.pick.kind === 'elem') selectElem(downInfo.pick.id);
@@ -823,7 +973,10 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (dragState && dragState.moved) { save(); renderFurnList(); }
   dragState = null; downInfo = null; elemDragPending = null;
 });
-renderer.domElement.addEventListener('pointercancel', () => {
+renderer.domElement.addEventListener('pointercancel', e => {
+  activePointers.delete(e.pointerId);
+  if (activePointers.size < 2) camGesture = null;
+  rotateDrag = null; panState = null;
   if (placeMode && !placeMode.isNew) exitPlaceMode();
   elemDragPending = null;
 });
@@ -885,7 +1038,7 @@ $('btnRotL').addEventListener('click', () => { isoYaw -= Math.PI / 4; });
 $('btnRotR').addEventListener('click', () => { isoYaw += Math.PI / 4; });
 $('btnZoomIn').addEventListener('click', () => zoomBy(0.85));
 $('btnZoomOut').addEventListener('click', () => zoomBy(1.18));
-$('btnReset').addEventListener('click', () => { isoYaw = Math.PI / 4; fitZoom(); });
+$('btnReset').addEventListener('click', () => { isoYaw = Math.PI / 4; isoPitch = ISO_PITCH; camTarget.x = 0; camTarget.z = 0; fitZoom(); say('최초 뷰로 돌아왔어요.'); });
 // 모바일 메뉴 토글 (768px 이하에서 사이드바가 슬라이드 오버레이로 동작)
 const sidebarEl = $('sidebar'), menuBtnEl = $('menuBtn'), backdropEl = $('backdrop');
 function toggleMenu(force) {
@@ -896,7 +1049,7 @@ function toggleMenu(force) {
 }
 menuBtnEl.addEventListener('click', () => toggleMenu());
 backdropEl.addEventListener('click', () => toggleMenu(false));
-renderer.domElement.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY > 0 ? 1.1 : 0.9); }, { passive: false });
+renderer.domElement.addEventListener('wheel', e => { e.preventDefault(); zoomAroundClient(e.clientX, e.clientY, isoZoom * (e.deltaY > 0 ? 1.1 : 0.9)); }, { passive: false });
 
 // ================= 리사이즈/루프 =================
 function resize() {
@@ -947,22 +1100,26 @@ $('applyRoom').addEventListener('click', () => {
 });
 
 // ================= 구조 요소 UI =================
-const EL_NAMES = { door: '문', window: '창문', glassDoor: '통창', builtIn: '빌트인' };
+const EL_NAMES = { door: '문', window: '창문', glassDoor: '통창', builtIn: '빌트인', outlet: '콘센트', switch: '전등 스위치' };
 const WALL_NAMES = ['북(뒤)', '남(앞)', '동(오른쪽)', '서(왼쪽)'];
 function fillElemDefaults(type) {
   const dft = EL_DEFAULTS[type] || EL_DEFAULTS.door;
   $('elW').value = dft.w; $('elH').value = dft.h; $('elSill').value = dft.sill;
   $('elDepthRow').style.display = type === 'builtIn' ? 'flex' : 'none';
   if (type === 'builtIn') $('elDepth').value = dft.depth || 60;
+  // 콘센트·스위치는 흰색 플레이트가 기본 — 다른 종류로 바꾸면 나무색으로 복귀
+  if (type === 'outlet' || type === 'switch') $('elColor').value = '#f2efe6';
+  else if ($('elColor').value === '#f2efe6') $('elColor').value = '#8a5a33';
 }
 $('elType').addEventListener('change', e => fillElemDefaults(e.target.value));
 $('addElem').addEventListener('click', () => {
   const type = $('elType').value;
   const dft = EL_DEFAULTS[type];
+  const minDim = (type === 'outlet' || type === 'switch') ? 4 : 20; // 콘센트·스위치는 소형 허용
   const draft = {
     id: null, type, wall: 0, t: 0,
-    w: Math.max(20, Math.min(1000, parseFloat($('elW').value) || dft.w)),
-    h: Math.max(20, Math.min(600, parseFloat($('elH').value) || dft.h)),
+    w: Math.max(minDim, Math.min(1000, parseFloat($('elW').value) || dft.w)),
+    h: Math.max(minDim, Math.min(600, parseFloat($('elH').value) || dft.h)),
     sill: type === 'door' || type === 'glassDoor' ? 0 : (parseFloat($('elSill').value) || dft.sill),
     color: $('elColor').value || '#8a5a33'
   };
@@ -977,7 +1134,7 @@ function renderElemList() {
     const row = document.createElement('div');
     row.className = 'itemRow' + (selElemId === el.id ? ' sel' : '');
     row.innerHTML = `<div class="swatch" style="background:${esc(el.color || '#8a5a33')}"></div>
-      <div class="meta"><div class="nm">${EL_NAMES[el.type] || el.type}</div>
+      <div class="meta"><div class="nm">${EL_NAMES[el.type] || el.type}${el.type === 'builtIn' ? ` · ${el.doorStyle === 'sliding' ? '미닫이' : '여닫이'}${el.open ? ' · 열림' : ''}` : ''}</div>
       <div class="sz">${WALL_NAMES[el.wall]} · ${el.t}cm 지점 · ${el.w}×${el.h}cm</div></div>
       <button class="danger" data-del="${el.id}" title="삭제">✕</button>`;
     row.addEventListener('click', ev => {
@@ -1003,6 +1160,11 @@ function openElemEditor(id) {
   $('edH').value = el.h;
   $('edDepthWrap').style.display = el.type === 'builtIn' ? '' : 'none';
   if (el.type === 'builtIn') $('edDepth').value = el.depth || 60;
+  $('edDoorRow').style.display = el.type === 'builtIn' ? '' : 'none';
+  if (el.type === 'builtIn') {
+    $('edDoorStyle').value = el.doorStyle === 'sliding' ? 'sliding' : 'swing';
+    $('edOpen').value = el.open ? '1' : '0';
+  }
   $('edColor').value = el.color || '#8a5a33';
   $('elemEd').classList.add('open');
 }
@@ -1011,17 +1173,61 @@ function onElemFieldChange() {
   if (!el) return;
   el.wall = Math.max(0, Math.min(3, parseInt($('edWall').value, 10) || 0));
   el.t = parseFloat($('edT').value) || el.t;
-  el.w = Math.max(20, Math.min(1000, parseFloat($('edW').value) || el.w));
-  el.h = Math.max(20, Math.min(600, parseFloat($('edH').value) || el.h));
+  const edMin = (el.type === 'outlet' || el.type === 'switch') ? 4 : 20;
+  el.w = Math.max(edMin, Math.min(1000, parseFloat($('edW').value) || el.w));
+  el.h = Math.max(edMin, Math.min(600, parseFloat($('edH').value) || el.h));
   if (el.type !== 'door' && el.type !== 'glassDoor') el.sill = Math.max(0, Math.min(500, parseFloat($('edSill').value) || 0));
-  if (el.type === 'builtIn') el.depth = Math.max(20, Math.min(150, parseFloat($('edDepth').value) || el.depth || 60));
+  if (el.type === 'builtIn') {
+    el.depth = Math.max(20, Math.min(150, parseFloat($('edDepth').value) || el.depth || 60));
+    el.doorStyle = $('edDoorStyle').value === 'sliding' ? 'sliding' : 'swing';
+    el.open = $('edOpen').value === '1';
+  }
   el.color = $('edColor').value;
   clampElemT(el);
   rebuildElements(); applyHighlights(); renderElemList(); save();
 }
-['edWall', 'edT', 'edSill', 'edW', 'edH', 'edDepth'].forEach(id => $(id).addEventListener('change', onElemFieldChange));
+['edWall', 'edT', 'edSill', 'edW', 'edH', 'edDepth', 'edDoorStyle', 'edOpen'].forEach(id => $(id).addEventListener('change', onElemFieldChange));
 $('edColor').addEventListener('input', onElemFieldChange);
 $('edDelete').addEventListener('click', () => { if (selElemId) deleteElement(selElemId); });
+
+// ================= 방 프리셋 =================
+const ROOMLIB_KEY = LS_KEY + '-roomlib';
+function roomLibLoad() { try { const p = JSON.parse(localStorage.getItem(ROOMLIB_KEY)); return (p && Array.isArray(p.presets)) ? p.presets : []; } catch (e) { return []; } }
+function roomLibSave(arr) { try { localStorage.setItem(ROOMLIB_KEY, JSON.stringify({ presets: arr })); return true; } catch (e) { say('방 프리셋 저장 실패 — 저장 공간이 가득 찼어요.', 5000); return false; } }
+let roomPresets = roomLibLoad();
+function renderRoomPresets() {
+  const box = $('roomPresetList');
+  if (!roomPresets.length) { box.innerHTML = '<div style="color:#777;font-size:12px;padding:4px 2px">저장한 방이 없어요.</div>'; return; }
+  box.innerHTML = '';
+  roomPresets.forEach(p => {
+    const row = document.createElement('div');
+    row.className = 'itemRow';
+    row.innerHTML = `<div class="meta"><div class="nm">${esc(p.name)}</div>
+      <div class="sz">${p.room.w}×${p.room.d}×${p.room.h}cm · 구조 요소 ${(p.elements || []).length}개</div></div>
+      <button class="mini" data-load="${p.id}">불러오기</button> <button class="danger" data-rmdel="${p.id}" title="삭제">✕</button>`;
+    box.appendChild(row);
+  });
+  box.querySelectorAll('button[data-load]').forEach(b => b.addEventListener('click', () => loadRoomPreset(b.dataset.load)));
+  box.querySelectorAll('button[data-rmdel]').forEach(b => b.addEventListener('click', () => {
+    roomPresets = roomPresets.filter(x => x.id !== b.dataset.rmdel);
+    roomLibSave(roomPresets); renderRoomPresets(); say('방 프리셋을 삭제했어요.');
+  }));
+}
+$('rpSave').addEventListener('click', () => {
+  const name = ($('rpName').value || '').trim() || `방 ${roomPresets.length + 1}`;
+  roomPresets.push({ id: nextId('rp'), name, room: Object.assign({}, state.room), elements: JSON.parse(JSON.stringify(state.elements)) });
+  if (roomLibSave(roomPresets)) { $('rpName').value = ''; renderRoomPresets(); say(`'${name}' 방 프리셋에 저장했어요.`); }
+});
+function loadRoomPreset(pid) {
+  const p = roomPresets.find(x => x.id === pid);
+  if (!p) return;
+  state.room = Object.assign(defState().room, p.room || {});
+  state.elements = JSON.parse(JSON.stringify(p.elements || []));
+  deselectAll();
+  buildRoom(); fitZoom(); resize(); fillRoomForm(); renderElemList(); save();
+  say(`'${p.name}' 방을 불러왔어요.`);
+}
+renderRoomPresets();
 
 // ================= 가구 UI =================
 let pendingPhoto = null;
@@ -1216,6 +1422,9 @@ function addRefImg(url) {
   div.className = 'refItem';
   const img = document.createElement('img');
   img.src = url;
+  img.style.cursor = 'zoom-in';
+  img.title = '클릭하면 크게 봐요';
+  img.addEventListener('click', () => openRefViewer(url)); // 썸네일 클릭 → 상세 뷰어
   const b = document.createElement('button');
   b.textContent = '✕';
   b.title = '제거';
@@ -1224,6 +1433,16 @@ function addRefImg(url) {
   $('refList').appendChild(div);
   $('refPanel').classList.add('open');
 }
+function openRefViewer(url) {
+  $('refViewerImg').src = url;
+  $('refViewer').classList.add('open');
+}
+function closeRefViewer() {
+  $('refViewer').classList.remove('open');
+  $('refViewerImg').src = '';
+}
+$('refViewerClose').addEventListener('click', closeRefViewer); // 우측 끝 화살표로 닫기
+$('refViewer').addEventListener('click', e => { if (e.target === $('refViewer')) closeRefViewer(); }); // 배경 클릭도 닫힘
 
 // ================= 부트 =================
 buildRoom();
@@ -1299,6 +1518,8 @@ window.rp = {
   get placing() { return placeMode ? { isNew: placeMode.isNew, valid: placeMode.valid, wall: placeMode.draft.wall, t: placeMode.draft.t, ghostVisible: !!(placeMode.ghost && placeMode.ghost.visible) } : null; },
   overlapCount: () => overlapGroup ? overlapGroup.children.length : -1,
   addRefImage: url => addRefImg(url),
+  view: () => ({ yaw: isoYaw, pitch: isoPitch, zoom: isoZoom, tx: camTarget.x, tz: camTarget.z }),
+  sceneKids: () => scene.children.length,
   lib: {
     list: () => libPresets.slice(),
     saveFromItem: id => savePresetFromItem(id),
