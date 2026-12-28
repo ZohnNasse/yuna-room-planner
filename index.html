@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>유나 방 배치기</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    background: #1c1e21; color: #e8e8e8; font-size: 14px;
+  }
+  #app { display: flex; height: 100vh; }
+  /* 참고 이미지 패널 (좌측) */
+  #refPanel {
+    width: 280px; flex-shrink: 0; background: #202226; border-right: 1px solid #3a3d42;
+    padding: 12px; overflow-y: auto; display: none;
+  }
+  #refPanel.open { display: block; }
+  #refPanel h2 { font-size: 13.5px; color: #ffd166; margin-bottom: 6px; }
+  #refPanel .note { font-size: 11px; color: #8a9099; line-height: 1.5; margin-bottom: 8px; }
+  .refItem { position: relative; margin-bottom: 10px; }
+  .refItem img { width: 100%; border-radius: 8px; display: block; border: 1px solid #3a3d42; }
+  .refItem button {
+    position: absolute; top: 6px; right: 6px; padding: 2px 7px; font-size: 12px;
+    background: rgba(20,22,26,.85); color: #ff8f8f; border: 1px solid #5a3a3a; border-radius: 6px; cursor: pointer;
+  }
+  /* 3D 뷰 */
+  #viewport { flex: 1; position: relative; min-width: 0; background: #14161a; }
+  #viewport canvas { display: block; }
+  #vpBar {
+    position: absolute; top: 10px; left: 10px; display: flex; gap: 5px; z-index: 5;
+  }
+  #vpBar button {
+    padding: 6px 10px; font-size: 13px; background: rgba(38,40,44,.92); border-radius: 7px;
+  }
+  #aimInfo {
+    position: absolute; left: 10px; bottom: 10px; max-width: 92%;
+    background: rgba(20,22,26,.85); border: 1px solid #3a3d42; border-radius: 8px;
+    padding: 7px 11px; pointer-events: none; font-size: 12.5px; line-height: 1.5; z-index: 5;
+  }
+  /* 사이드바 */
+  #sidebar {
+    width: 340px; flex-shrink: 0; background: #26282c; border-left: 1px solid #3a3d42;
+    padding: 14px 14px 40px; overflow-y: auto;
+  }
+  h1 { font-size: 17px; margin-bottom: 4px; }
+  .desc { color: #9aa0a8; font-size: 12px; line-height: 1.55; margin-bottom: 10px; }
+  details { border-top: 1px solid #3a3d42; padding: 10px 0; }
+  summary { cursor: pointer; font-size: 13.5px; color: #ffd166; font-weight: 600; }
+  label { display: block; font-size: 11.5px; color: #b9bec5; margin: 7px 0 3px; }
+  input[type=text], input[type=number], select {
+    width: 100%; padding: 6px 8px; border-radius: 6px; border: 1px solid #4a4d52;
+    background: #1c1e21; color: #e8e8e8; font-size: 13px;
+  }
+  input[type=color] { width: 42px; height: 26px; padding: 1px; border: 1px solid #4a4d52; border-radius: 5px; background: #1c1e21; cursor: pointer; }
+  input:focus, select:focus { outline: none; border-color: #ffd166; }
+  .row3 { display: flex; gap: 6px; }
+  .row3 > div { flex: 1; min-width: 0; }
+  .colorRow { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
+  .colorRow span { font-size: 11.5px; color: #b9bec5; }
+  button {
+    padding: 7px 11px; border-radius: 7px; border: 1px solid #4a4d52; cursor: pointer;
+    background: #33363b; color: #e8e8e8; font-size: 12.5px;
+  }
+  button:hover { border-color: #ffd166; }
+  button.primary { background: #ffd166; color: #22252a; border-color: #ffd166; font-weight: 700; width: 100%; margin-top: 9px; }
+  button.danger { background: transparent; color: #ff8f8f; border-color: #5a3a3a; padding: 2px 8px; font-size: 12px; }
+  button.mini { padding: 3px 8px; font-size: 12px; }
+  .stepper { display: flex; gap: 4px; align-items: center; }
+  .stepper input { flex: 1; }
+  #photoPrev { max-width: 100%; max-height: 80px; margin-top: 6px; border-radius: 6px; display: none; }
+  .itemRow {
+    display: flex; align-items: center; gap: 8px; padding: 6px 4px;
+    border-bottom: 1px solid #33363b; cursor: pointer;
+  }
+  .itemRow.sel { background: #33301f; border-radius: 6px; }
+  .itemRow .thumb {
+    width: 34px; height: 34px; border-radius: 6px; flex-shrink: 0; object-fit: cover;
+  }
+  .itemRow .swatch { width: 34px; height: 34px; border-radius: 6px; flex-shrink: 0; border: 1px solid #00000055; }
+  .itemRow .meta { flex: 1; min-width: 0; line-height: 1.35; }
+  .itemRow .meta .nm { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .itemRow .meta .sz { font-size: 11px; color: #9aa0a8; }
+  .editorBox { background: #1f2125; border: 1px solid #4a4d52; border-radius: 8px; padding: 9px; margin-top: 8px; display: none; }
+  .editorBox.open { display: block; }
+  .editorBox h3 { font-size: 12.5px; color: #ffd166; margin-bottom: 4px; }
+  #status { min-height: 17px; font-size: 12px; color: #8fd694; margin-top: 8px; line-height: 1.5; }
+  .helpBody { font-size: 12px; color: #b9bec5; line-height: 1.75; margin-top: 7px; }
+  kbd { background: #1c1e21; border: 1px solid #4a4d52; border-radius: 4px; padding: 0 5px; font-size: 11px; font-family: inherit; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="refPanel">
+    <h2>참고 이미지</h2>
+    <div class="note">디자인 참고 사진을 띄워두고 그걸 기준으로 배치해요. 세션 중에만 유지돼요 (저장 안 함).</div>
+    <input type="file" id="refFile" accept="image/*" multiple style="display:none">
+    <button id="refAdd" style="width:100%">+ 이미지 추가</button>
+    <div id="refList" style="margin-top:10px"></div>
+  </div>
+
+  <div id="viewport">
+    <div id="vpBar">
+      <button id="btnRef" title="참고 이미지 패널 열기/닫기">🖼 참고</button>
+      <button id="btnRotL" title="왼쪽으로 45도 회전 ([ 키)">⟲</button>
+      <button id="btnRotR" title="오른쪽으로 45도 회전 (] 키)">⟳</button>
+      <button id="btnZoomIn" title="확대 (+ 키)">＋</button>
+      <button id="btnZoomOut" title="축소 (- 키)">－</button>
+      <button id="btnReset" title="뷰 초기화">⌂</button>
+    </div>
+    <div id="aimInfo"></div>
+  </div>
+
+  <div id="sidebar">
+    <h1>🛋️ 유나 방 배치기</h1>
+    <p class="desc">아이소메트릭 뷰에서 방·문·창문·빌트인·가구를 배치해요. 모든 요소는 색을 고를 수 있고, 가구는 cm 단위로 세밀하게 움직여. 참고 이미지는 좌측 패널에 띄울 수 있어.</p>
+
+    <details open>
+      <summary>방</summary>
+      <div class="row3">
+        <div><label>가로 (cm)</label><input type="number" id="roomW" min="100" max="3000" step="10"></div>
+        <div><label>세로 (cm)</label><input type="number" id="roomD" min="100" max="3000" step="10"></div>
+        <div><label>높이 (cm)</label><input type="number" id="roomH" min="180" max="600" step="10"></div>
+      </div>
+      <div class="colorRow"><span>벽 색</span><input type="color" id="wallColor"><span>바닥 색</span><input type="color" id="floorColor"></div>
+      <button class="primary" id="applyRoom">방 적용하기</button>
+    </details>
+
+    <details open>
+      <summary>구조 요소 (문·창문·통창·빌트인)</summary>
+      <div class="row3">
+        <div><label>종류</label>
+          <select id="elType">
+            <option value="door">문</option>
+            <option value="window">창문</option>
+            <option value="glassDoor">통창 (베란다)</option>
+            <option value="builtIn">빌트인</option>
+          </select>
+        </div>
+        <div><label>벽</label>
+          <select id="elWall">
+            <option value="0">북 (뒤)</option>
+            <option value="1">남 (앞)</option>
+            <option value="2">동 (오른쪽)</option>
+            <option value="3">서 (왼쪽)</option>
+          </select>
+        </div>
+        <div><label>위치 (왼쪽 모서리부터 cm)</label><input type="number" id="elT" min="0" step="5"></div>
+      </div>
+      <div class="row3">
+        <div><label>너비</label><input type="number" id="elW" min="20" max="1000" step="5"></div>
+        <div><label>높이</label><input type="number" id="elH" min="20" max="600" step="5"></div>
+        <div><label id="elSillLbl">하단 높이</label><input type="number" id="elSill" min="0" max="500" step="5"></div>
+      </div>
+      <div class="row3" id="elDepthRow" style="display:none">
+        <div><label>돌출 깊이 (빌트인)</label><input type="number" id="elDepth" min="20" max="150" step="5"></div>
+      </div>
+      <div class="colorRow"><span>색</span><input type="color" id="elColor" value="#8a5a33"></div>
+      <button class="primary" id="addElem">+ 요소 추가</button>
+      <div id="elemList" style="margin-top:8px"></div>
+      <div class="editorBox" id="elemEd">
+        <h3>선택한 요소 편집</h3>
+        <div class="row3">
+          <div><label>벽</label><select id="edWall"><option value="0">북</option><option value="1">남</option><option value="2">동</option><option value="3">서</option></select></div>
+          <div><label>위치 (cm)</label><input type="number" id="edT" step="5"></div>
+          <div><label>하단 높이</label><input type="number" id="edSill" step="5"></div>
+        </div>
+        <div class="row3">
+          <div><label>너비</label><input type="number" id="edW" step="5"></div>
+          <div><label>높이</label><input type="number" id="edH" step="5"></div>
+          <div id="edDepthWrap"><label>깊이</label><input type="number" id="edDepth" step="5"></div>
+        </div>
+        <div class="colorRow"><span>색</span><input type="color" id="edColor"><button class="mini danger" id="edDelete">삭제</button></div>
+      </div>
+    </details>
+
+    <details open>
+      <summary>가구</summary>
+      <label>이름</label>
+      <input type="text" id="fName" placeholder="예: 소파, 침대, 책상">
+      <label>사이즈 (가로 × 세로 × 높이, cm)</label>
+      <div class="row3">
+        <div><input type="number" id="fW" min="1" max="1000" placeholder="220"></div>
+        <div><input type="number" id="fD" min="1" max="1000" placeholder="95"></div>
+        <div><input type="number" id="fH" min="1" max="400" placeholder="85"></div>
+      </div>
+      <div class="colorRow"><span>색 (사진 없으면 이 색으로)</span><input type="color" id="fColor" value="#219ebc"></div>
+      <label>사진 (선택 — 박스에 입혀져)</label>
+      <input type="file" id="fPhoto" accept="image/*">
+      <img id="photoPrev" alt="미리보기">
+      <label>또는 쇼핑몰 제품 페이지 URL (자동으로 이미지 가져옴)</label>
+      <div style="display:flex;gap:6px"><input type="text" id="fUrl" placeholder="https://www.ikea.com/kr/ko/p/..." style="flex:1"><button class="mini" id="btnFetchImg">가져오기</button></div>
+      <button class="primary" id="addFurn">+ 가구 추가</button>
+      <div id="furnList" style="margin-top:8px"></div>
+      <div class="editorBox" id="furnEd">
+        <h3 id="feName">선택한 가구</h3>
+        <label>X 위치 — 방 중심 기준 (cm, 왼쪽이 минус)</label>
+        <div class="stepper"><button class="mini" data-step="x-1">−1</button><input type="number" id="feX" step="1"><button class="mini" data-step="x+1">+1</button></div>
+        <label>Z 위치 — 방 중심 기준 (cm)</label>
+        <div class="stepper"><button class="mini" data-step="z-1">−1</button><input type="number" id="feZ" step="1"><button class="mini" data-step="z+1">+1</button></div>
+        <label>회전 (도)</label>
+        <div class="stepper"><button class="mini" data-step="r-5">−5°</button><input type="number" id="feR" step="5"><button class="mini" data-step="r+5">+5°</button></div>
+        <label>사이즈 (cm)</label>
+        <div class="row3">
+          <input type="number" id="feW" min="1" step="1" title="가로">
+          <input type="number" id="feD" min="1" step="1" title="세로">
+          <input type="number" id="feH" min="1" step="1" title="높이">
+        </div>
+        <div class="colorRow"><button class="mini" id="fePreset">💾 프리셋으로 저장</button><button class="mini danger" id="feDelete">삭제</button></div>
+      </div>
+    </details>
+
+    <details>
+      <summary>내 프리셋 (저장한 가구)</summary>
+      <div class="note" style="font-size:11.5px;color:#8a9099;margin-top:6px;line-height:1.5">가구를 골라 '프리셋으로 저장'을 누르면 이름·사이즈·색·사진이 남아 있어서 다른 방에서도 불러 쓸 수 있어.</div>
+      <div id="libList" style="margin-top:6px"></div>
+    </details>
+
+    <details>
+      <summary>조작법</summary>
+      <div class="helpBody">
+        가구/요소를 클릭하면 선택돼 — 드래그로 움직이고 사이드바에서 숫자로 세밀 조정.<br>
+        <kbd>방향키</kbd> 10cm 이동 · <kbd>Shift</kbd>+<kbd>방향키</kbd> 1cm 미세 조정<br>
+        <kbd>Q</kbd>/<kbd>E</kbd> 가구 15° 회전 · <kbd>X</kbd> 선택한 것 삭제<br>
+        <kbd>[</kbd>/<kbd>]</kbd> 뷰 45° 회전 · 마우스 휠 확대/축소<br>
+        가구가 겹치면 겹치는 부분만 붉게 보여줘요.<br>
+        쇼핑몰 제품 페이지 URL을 넣으면 제품 이미지가 자동으로 가져와져.<br>
+        벽은 보는 쪽에 오면 자동으로 숨겨져 (인형의 방처럼).<br>
+        방·가구·배치는 이 브라우저에 자동 저장. 프리셋도 그렇게 저장돼.
+      </div>
+    </details>
+
+    <div id="status"></div>
+  </div>
+</div>
+
+<script src="three.min.js"></script>
+<script>
+(() => {
+'use strict';
+window.__errs = [];
+addEventListener('error', e => window.__errs.push(String(e.message)));
+// ================= state (cm 기준) =================
+const LS_KEY = ['yuna', 'roomPlanner', 'v2'].join('-');
+const LIB_KEY = LS_KEY + '-lib';
+const COLORS = [0x8ecae6, 0x219ebc, 0xffb703, 0xfb8500, 0x2a9d8f, 0xe76f51, 0x9b5de5, 0xf15bb5];
+function defState() {
+  return { room: { w: 450, d: 550, h: 250, wallColor: '#e9e4da', floorColor: '#b98d5f' }, items: [], photos: {}, elements: [] };
+}
+let state = defState();
+try {
+  const raw = localStorage.getItem(LS_KEY);
+  if (raw) {
+    const s = JSON.parse(raw);
+    const d = defState();
+    if (s && typeof s === 'object') {
+      state.room = Object.assign(d.room, s.room || {});
+      state.items = Array.isArray(s.items) ? s.items : [];
+      state.photos = (s.photos && typeof s.photos === 'object') ? s.photos : {};
+      state.elements = Array.isArray(s.elements) ? s.elements : [];
+    }
+  }
+} catch (e) {}
+
+const $ = id => document.getElementById(id);
+let statusTimer = null;
+function say(msg, ms = 4000) {
+  $('status').textContent = msg;
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => { $('status').textContent = ''; }, ms);
+}
+function save() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(state)); }
+  catch (e) {
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify({ room: state.room, items: state.items, elements: state.elements, photos: {} }));
+      say('사진 용량이 커서 방·가구 위치만 저장했어요.', 6000);
+    } catch (e2) { say('저장 실패: 브라우저 저장 공간이 가득 찼어요.', 6000); }
+  }
+  rebuildOverlaps();
+}
+function libLoad() {
+  try { const p = JSON.parse(localStorage.getItem(LIB_KEY)); return (p && Array.isArray(p.presets)) ? p.presets : []; }
+  catch (e) { return []; }
+}
+function libSave(arr) {
+  try { localStorage.setItem(LIB_KEY, JSON.stringify({ presets: arr })); return true; }
+  catch (e) { say('프리셋 저장 실패 — 사진가 너무 커요.', 5000); return false; }
+}
+let libPresets = libLoad();
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function nextId(p) { return (p || 'f') + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+// ================= three 기본 + 아이소메트릭 카메라 =================
+const viewport = $('viewport');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+viewport.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x14161a);
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 500);
+const ISO_PITCH = Math.atan(1 / Math.sqrt(2)); // 약 35.26도 — 표준 아이소 각도
+let isoYaw = Math.PI / 4;
+let isoZoom = 5; // frustum 반높이 (m)
+scene.add(new THREE.HemisphereLight(0xffffff, 0x6a707c, 0.9));
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.55);
+dirLight.position.set(4, 10, 6);
+scene.add(dirLight);
+
+function updateIsoCamera() {
+  const dist = 80;
+  const cp = Math.cos(ISO_PITCH), sp = Math.sin(ISO_PITCH);
+  camera.position.set(Math.sin(isoYaw) * cp * dist, sp * dist, Math.cos(isoYaw) * cp * dist);
+  camera.lookAt(0, 0, 0);
+}
+function fitZoom() {
+  isoZoom = Math.max(state.room.w, state.room.d) / 100 * 0.62 + 0.9;
+}
+function zoomBy(f) {
+  isoZoom = Math.max(0.8, Math.min(30, isoZoom * f));
+}
+
+// ================= 방 생성 (벽 4조각 —Near wall auto-hide) =================
+const TW = 0.12; // 벽 두께 (m)
+let roomGroup = null;
+let wallGroups = [null, null, null, null];
+let floorMeshRef = null, wallMatRef = null;
+const WALL_NRM = [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0]]; // N S E W 바깥쪽 법선
+function disposeGroup(g) {
+  g.traverse(c => {
+    if (c.geometry) c.geometry.dispose();
+    if (c.material) {
+      const mats = Array.isArray(c.material) ? c.material : [c.material];
+      mats.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); });
+    }
+  });
+}
+function buildRoom() {
+  if (roomGroup) { scene.remove(roomGroup); disposeGroup(roomGroup); }
+  roomGroup = new THREE.Group();
+  wallGroups = [null, null, null, null];
+  const W = state.room.w / 100, D = state.room.d / 100, H = state.room.h / 100;
+
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshLambertMaterial({ color: new THREE.Color(state.room.floorColor) }));
+  floorMeshRef = floor;
+  floor.rotation.x = -Math.PI / 2;
+  roomGroup.add(floor);
+
+  const gsize = Math.ceil(Math.max(W, D) * 2) / 2;
+  const grid = new THREE.GridHelper(gsize, Math.round(gsize / 0.5), 0x777777, 0x888888);
+  grid.material.transparent = true;
+  grid.material.opacity = 0.18;
+  grid.position.y = 0.005;
+  roomGroup.add(grid);
+
+  const wallMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(state.room.wallColor) });
+  wallMatRef = wallMat;
+  // N(0) S(1): x축 벽 / E(2) W(3): z축 벽
+  const mk = (geo, x, y, z) => { const m = new THREE.Mesh(geo, wallMat); m.position.set(x, y, z); return m; };
+  const gN = new THREE.Group(), gS = new THREE.Group(), gE = new THREE.Group(), gW = new THREE.Group();
+  gN.add(mk(new THREE.BoxGeometry(W + TW * 2, H, TW), 0, H / 2, -D / 2 - TW / 2));
+  gS.add(mk(new THREE.BoxGeometry(W + TW * 2, H, TW), 0, H / 2, D / 2 + TW / 2));
+  gE.add(mk(new THREE.BoxGeometry(TW, H, D), W / 2 + TW / 2, H / 2, 0));
+  gW.add(mk(new THREE.BoxGeometry(TW, H, D), -W / 2 - TW / 2, H / 2, 0));
+  wallGroups = [gN, gS, gE, gW];
+  wallGroups.forEach(g => roomGroup.add(g));
+  scene.add(roomGroup);
+  rebuildElements();
+}
+function updateWallVisibility() {
+  const cd = camera.position.clone().normalize(); // target = origin
+  for (let i = 0; i < 4; i++) {
+    if (!wallGroups[i]) continue;
+    const n = WALL_NRM[i];
+    wallGroups[i].visible = (n[0] * cd.x + n[1] * cd.y + n[2] * cd.z) < 0.05;
+  }
+}
+
+// ================= 구조 요소 (문·창문·통창·빌트인) =================
+const EL_DEFAULTS = {
+  door: { w: 100, h: 220, sill: 0 },
+  window: { w: 130, h: 140, sill: 90 },
+  glassDoor: { w: 200, h: 220, sill: 0 },
+  builtIn: { w: 240, h: 240, sill: 0, depth: 60 }
+};
+function elemPlacement(el) {
+  const halfW = state.room.w / 2, halfD = state.room.d / 2;
+  let x = 0, z = 0, nx = 0, nz = 0;
+  if (el.wall === 0) { x = -halfW + el.t; z = -halfD; nz = 1; }
+  else if (el.wall === 1) { x = halfW - el.t; z = halfD; nz = -1; }
+  else if (el.wall === 2) { z = -halfD + el.t; x = halfW; nx = -1; }
+  else { z = halfD - el.t; x = -halfW; nx = 1; }
+  return { x: x / 100, z: z / 100, nx, nz };
+}
+function elemWallLen(el) { return (el.wall === 2 || el.wall === 3) ? state.room.d : state.room.w; }
+function clampElemT(el) {
+  const len = elemWallLen(el);
+  const lo = el.w / 2 + 5, hi = len - el.w / 2 - 5;
+  el.t = Math.round(Math.max(lo, Math.min(hi, el.t)));
+}
+function buildElemMesh(el) {
+  const g = new THREE.Group();
+  const Wm = el.w / 100, Hm = el.h / 100;
+  const col = new THREE.Color(el.color || '#8a5a33');
+  const p = elemPlacement(el);
+  let mesh;
+  if (el.type === 'builtIn') {
+    const dp = (el.depth || 60) / 100;
+    // 벽에서 dp 만큼 안쪽으로 돌출
+    const geo = new THREE.BoxGeometry(
+      el.wall === 2 || el.wall === 3 ? dp : Wm, Hm, el.wall === 2 || el.wall === 3 ? Wm : dp);
+    mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: col }));
+    mesh.position.set(p.x + p.nx * (dp / 2 + 0.01), (el.sill || 0) / 100 + Hm / 2, p.z + p.nz * (dp / 2 + 0.01));
+  } else if (el.type === 'window' || el.type === 'glassDoor') {
+    const th = 0.045;
+    const geo = el.wall === 2 || el.wall === 3 ? new THREE.BoxGeometry(th, Hm, Wm) : new THREE.BoxGeometry(Wm, Hm, th);
+    mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: col, transparent: true, opacity: el.type === 'glassDoor' ? 0.38 : 0.6 }));
+    mesh.position.set(p.x + p.nx * 0.035, (el.sill || 0) / 100 + Hm / 2, p.z + p.nz * 0.035);
+  } else { // door
+    const th = 0.06;
+    const geo = el.wall === 2 || el.wall === 3 ? new THREE.BoxGeometry(th, Hm, Wm) : new THREE.BoxGeometry(Wm, Hm, th);
+    mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: col }));
+    mesh.position.set(p.x + p.nx * 0.04, (el.sill || 0) / 100 + Hm / 2, p.z + p.nz * 0.04);
+  }
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0x22252a, transparent: true, opacity: 0.5 }));
+  edges.position.copy(mesh.position);
+  g.add(mesh); g.add(edges);
+  mesh.userData.elementId = el.id;
+  g.userData.elementId = el.id;
+  return g;
+}
+const elemGroups = {}; // id -> Group (wall group 안에 붙음)
+function rebuildElements() {
+  for (const id in elemGroups) { const g = elemGroups[id]; if (g.parent) g.parent.remove(g); disposeGroup(g); delete elemGroups[id]; }
+  state.elements.forEach(el => {
+    clampElemT(el);
+    const g = buildElemMesh(el);
+    const wi = Math.max(0, Math.min(3, el.wall | 0));
+    (wallGroups[wi] || roomGroup).add(g);
+    elemGroups[el.id] = g;
+  });
+}
+// ================= 가구 mesh =================
+function makeLabelSprite(text) {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 128;
+  const ctx = cv.getContext('2d');
+  ctx.font = 'bold 44px -apple-system, "Apple SD Gothic Neo", sans-serif';
+  const tw = Math.min(ctx.measureText(text).width + 36, 500);
+  ctx.fillStyle = 'rgba(18,20,24,0.72)';
+  const x0 = (512 - tw) / 2;
+  ctx.beginPath();
+  ctx.moveTo(x0 + 14, 26); ctx.arcTo(x0 + tw, 26, x0 + tw, 102, 14); ctx.arcTo(x0 + tw, 102, x0, 102, 14);
+  ctx.arcTo(x0, 102, x0, 26, 14); ctx.arcTo(x0, 26, x0 + tw, 26, 14);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, 256, 66);
+  const tex = new THREE.CanvasTexture(cv);
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  spr.scale.set(1.0, 0.25, 1);
+  return spr;
+}
+const itemGroups = {}; // id -> Group
+function buildItemMesh(item) {
+  const g = new THREE.Group();
+  const W = item.w / 100, D = item.d / 100, H = item.h / 100;
+  let mat;
+  const photo = state.photos[item.id];
+  if (photo) {
+    const tex = new THREE.TextureLoader().load(photo);
+    tex.encoding = THREE.sRGBEncoding;
+    mat = new THREE.MeshLambertMaterial({ map: tex });
+  } else {
+    mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(item.color || '#8ecae6') });
+  }
+  const box = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), mat);
+  box.position.y = H / 2;
+  box.userData.itemId = item.id;
+  g.add(box);
+  const edges = new THREE.LineSegments(
+    new THREE.EdgesGeometry(box.geometry),
+    new THREE.LineBasicMaterial({ color: 0x1a1c20, transparent: true, opacity: 0.45 })
+  );
+  edges.position.y = H / 2;
+  g.add(edges);
+  const label = makeLabelSprite(`${item.name} · ${item.w}×${item.d}×${item.h}`);
+  label.position.set(0, H + 0.24, 0);
+  g.add(label);
+  g.position.set(item.x / 100, 0, item.z / 100);
+  g.rotation.y = (item.rot || 0) * Math.PI / 180;
+  g.userData.itemId = item.id;
+  return g;
+}
+function addItemMesh(item) { const g = buildItemMesh(item); scene.add(g); itemGroups[item.id] = g; return g; }
+function removeItemMesh(id) { const g = itemGroups[id]; if (g) { scene.remove(g); disposeGroup(g); delete itemGroups[id]; } }
+
+// ================= 경계/clamp (cm) =================
+function roomHalf() { return { hx: state.room.w / 2 - 2, hz: state.room.d / 2 - 2 }; }
+function cornersFit(x, z, rotDeg, w, d) {
+  const { hx, hz } = roomHalf();
+  const hw = w / 2, hd = d / 2;
+  const t = rotDeg * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+  for (const [lx, lz] of [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]]) {
+    const wx = x + lx * c + lz * s;
+    const wz = z - lx * s + lz * c;
+    if (Math.abs(wx) > hx || Math.abs(wz) > hz) return false;
+  }
+  return true;
+}
+function pullToCenter(item) {
+  let x = item.x, z = item.z;
+  const rot = item.rot || 0;
+  if (cornersFit(x, z, rot, item.w, item.d)) return;
+  for (let i = 0; i < 400; i++) {
+    if (Math.abs(x) < 2 && Math.abs(z) < 2) break;
+    const nx = x * 0.94, nz = z * 0.94;
+    if (cornersFit(nx, nz, rot, item.w, item.d)) { x = nx; z = nz; }
+    else { x = nx; z = nz; }
+  }
+  item.x = Math.round(x); item.z = Math.round(z);
+}
+
+// ================= 겹침 붉은 표시 =================
+const overlapMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b, transparent: true, opacity: 0.68, side: THREE.DoubleSide, depthWrite: false });
+let overlapGroup = null;
+function itemCorners(it) {
+  const t = (it.rot || 0) * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+  const hw = it.w / 2, hd = it.d / 2;
+  return [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([lx, lz]) => ({ x: it.x + lx * c + lz * s, z: it.z - lx * s + lz * c }));
+}
+function polyAreaCM(p) { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; a += p[i].x * q.z - q.x * p[i].z; } return Math.abs(a) / 2; }
+function ensureCCW(poly) { let a = 0; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; a += p.x * q.z - q.x * p.z; } return a < 0 ? poly.slice().reverse() : poly; }
+function clipConvex(subj, clip) { // Sutherland–Hodgman (node 단위검증 완료: 축정렬/회전/포함/분리 전 통과)
+  subj = ensureCCW(subj); clip = ensureCCW(clip);
+  let out = subj;
+  for (let i = 0; i < clip.length && out.length >= 3; i++) {
+    const A = clip[i], B = clip[(i + 1) % clip.length];
+    const ex = B.x - A.x, ez = B.z - A.z;
+    const inside = p => ex * (p.z - A.z) - ez * (p.x - A.x) >= -1e-9;
+    const inter = (P, Q) => {
+      const dx = Q.x - P.x, dz = Q.z - P.z;
+      const den = ex * dz - ez * dx;
+      if (Math.abs(den) < 1e-12) return { x: Q.x, z: Q.z };
+      const u = ((P.x - A.x) * dz - (P.z - A.z) * dx) / den;
+      return { x: A.x + ex * u, z: A.z + ez * u };
+    };
+    const res = [];
+    for (let j = 0; j < out.length; j++) {
+      const P = out[j], Q = out[(j + 1) % out.length];
+      const pIn = inside(P), qIn = inside(Q);
+      if (pIn) res.push(P);
+      if (pIn !== qIn) res.push(inter(P, Q));
+    }
+    out = res;
+  }
+  return out;
+}
+function overlapGeometry(polyCM, yTopM) { // 겹침 다각도를 높은 가구 윗면 위로 평평한 붉은 캡으로 (정점 직접 조립)
+  const pts = polyCM.map(p => ({ x: p.x / 100, z: p.z / 100 }));
+  const y = yTopM;
+  const pos = [];
+  for (let i = 1; i < pts.length - 1; i++) pos.push(pts[0].x, y, pts[0].z, pts[i].x, y, pts[i].z, pts[i + 1].x, y, pts[i + 1].z);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  return g;
+}
+function rebuildOverlaps() {
+  if (!overlapGroup) { overlapGroup = new THREE.Group(); scene.add(overlapGroup); }
+  for (const c of overlapGroup.children.slice()) { overlapGroup.remove(c); c.geometry.dispose(); }
+  for (let i = 0; i < state.items.length; i++) {
+    for (let j = i + 1; j < state.items.length; j++) {
+      const a = state.items[i], b = state.items[j];
+      const poly = clipConvex(itemCorners(a), itemCorners(b));
+      if (poly.length < 3 || polyAreaCM(poly) < 1) continue; // 1cm² 미만/sliver 무시
+      overlapGroup.add(new THREE.Mesh(overlapGeometry(poly, Math.max(a.h, b.h) / 100 + 0.012), overlapMat));
+    }
+  }
+}
+
+// ================= 선택/드래그/호버 =================
+const raycaster = new THREE.Raycaster();
+const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+let selItemId = null, selElemId = null;
+let dragState = null; // {id, offX, offZ, moved}
+function ndcFromEvent(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  return { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 };
+}
+function collectPickMeshes() {
+  const meshes = [];
+  for (const id in itemGroups) itemGroups[id].traverse(c => { if (c.isMesh && c.userData.itemId) meshes.push(c); });
+  state.elements.forEach(el => {
+    const wi = el.wall | 0;
+    if (wallGroups[wi] && !wallGroups[wi].visible) return; // 숨은 벽의 요소는.pick 제외
+    const g = elemGroups[el.id];
+    if (g) g.traverse(c => { if (c.isMesh && c.userData.elementId) meshes.push(c); });
+  });
+  return meshes;
+}
+function pickAt(ndc) {
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(collectPickMeshes(), false);
+  if (!hits.length) return null;
+  const o = hits[0].object;
+  if (o.userData.itemId) return { kind: 'item', id: o.userData.itemId };
+  if (o.userData.elementId) return { kind: 'elem', id: o.userData.elementId };
+  return null;
+}
+function planeHitCm(ndc) {
+  raycaster.setFromCamera(ndc, camera);
+  const v = new THREE.Vector3();
+  if (!raycaster.ray.intersectPlane(floorPlane, v)) return null;
+  return { x: v.x * 100, z: v.z * 100 };
+}
+function clearHighlights() {
+  for (const id in itemGroups) itemGroups[id].traverse(c => { if (c.isMesh && c.material && c.material.emissive) c.material.emissive.setHex(0x000000); });
+  for (const id in elemGroups) elemGroups[id].traverse(c => { if (c.isMesh && c.material && c.material.emissive) c.material.emissive.setHex(0x000000); });
+}
+function applyHighlights() {
+  clearHighlights();
+  if (selItemId && itemGroups[selItemId]) itemGroups[selItemId].traverse(c => { if (c.isMesh && c.material && c.material.emissive) c.material.emissive.setHex(0x3a3313); });
+  if (selElemId && elemGroups[selElemId]) elemGroups[selElemId].traverse(c => { if (c.isMesh && c.material && c.material.emissive) c.material.emissive.setHex(0x3a3313); });
+}
+function selectItem(id) { selItemId = id; selElemId = null; applyHighlights(); renderFurnList(); openFurnEditor(id); }
+function selectElem(id) { selElemId = id; selItemId = null; applyHighlights(); renderElemList(); openElemEditor(id); }
+function deselectAll() { selItemId = null; selElemId = null; applyHighlights(); renderFurnList(); renderElemList(); $('furnEd').classList.remove('open'); $('elemEd').classList.remove('open'); }
+
+let downInfo = null;
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  const pick = pickAt(ndcFromEvent(e));
+  downInfo = { x: e.clientX, y: e.clientY, pick };
+  if (pick && pick.kind === 'item') {
+    const hit = planeHitCm(ndcFromEvent(e));
+    const it = state.items.find(i => i.id === pick.id);
+    if (hit && it) {
+      dragState = { id: pick.id, offX: it.x - hit.x, offZ: it.z - hit.z, moved: false };
+      renderer.domElement.setPointerCapture(e.pointerId);
+    }
+  }
+});
+renderer.domElement.addEventListener('pointermove', e => {
+  if (dragState) {
+    const it = state.items.find(i => i.id === dragState.id);
+    const hit = planeHitCm(ndcFromEvent(e));
+    if (!it || !hit) return;
+    const nx = hit.x + dragState.offX, nz = hit.z + dragState.offZ;
+    if (cornersFit(nx, nz, it.rot || 0, it.w, it.d)) {
+      it.x = Math.round(nx); it.z = Math.round(nz);
+      itemGroups[it.id].position.set(it.x / 100, 0, it.z / 100);
+      dragState.moved = true;
+      syncFurnEditorFields();
+      rebuildOverlaps();
+    }
+    return;
+  }
+  const pick = pickAt(ndcFromEvent(e));
+  renderer.domElement.style.cursor = pick ? 'pointer' : 'default';
+});
+renderer.domElement.addEventListener('pointerup', e => {
+  const movedFar = downInfo && (Math.abs(e.clientX - downInfo.x) > 4 || Math.abs(e.clientY - downInfo.y) > 4);
+  if (dragState && !dragState.moved) selectItem(dragState.id);
+  else if (!movedFar && downInfo && downInfo.pick) {
+    if (downInfo.pick.kind === 'elem') selectElem(downInfo.pick.id);
+    else if (downInfo.pick.kind === 'item') selectItem(downInfo.pick.id);
+  } else if (!movedFar && downInfo && !downInfo.pick) deselectAll();
+  if (dragState && dragState.moved) { save(); renderFurnList(); }
+  dragState = null; downInfo = null;
+});
+
+// ================= 키보드 =================
+const keys = {};
+addEventListener('keydown', e => {
+  const tag = (e.target && e.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === '[') { isoYaw -= Math.PI / 4; return; }
+  if (e.key === ']') { isoYaw += Math.PI / 4; return; }
+  if (e.key === '+' || e.key === '=') { zoomBy(0.85); return; }
+  if (e.key === '-') { zoomBy(1.18); return; }
+  if (!selItemId) return;
+  const it = state.items.find(i => i.id === selItemId);
+  if (!it) return;
+  const fine = e.shiftKey ? 1 : 10;
+  let dx = 0, dz = 0;
+  if (e.key === 'ArrowUp') { dz = -fine; }
+  else if (e.key === 'ArrowDown') { dz = fine; }
+  else if (e.key === 'ArrowLeft') { dx = -fine; }
+  else if (e.key === 'ArrowRight') { dx = fine; }
+  else if (e.key.toLowerCase() === 'q' || e.key.toLowerCase() === 'e') {
+    const nrot = ((it.rot || 0) + (e.key.toLowerCase() === 'q' ? -15 : 15)) % 360;
+    if (cornersFit(it.x, it.z, nrot, it.w, it.d)) {
+      it.rot = nrot;
+      itemGroups[it.id].rotation.y = nrot * Math.PI / 180;
+      syncFurnEditorFields(); save();
+    } else say('돌리면 벽을 나와요. 먼저 위치를 옮겨요.');
+    e.preventDefault(); return;
+  } else if (e.key === 'x' || e.key === 'X' || e.key === 'Delete' || e.key === 'Backspace') {
+    deleteItem(selItemId); e.preventDefault(); return;
+  } else return;
+  e.preventDefault();
+  const nx = it.x + dx, nz = it.z + dz;
+  if (cornersFit(nx, nz, it.rot || 0, it.w, it.d)) {
+    it.x = Math.round(nx); it.z = Math.round(nz);
+    itemGroups[it.id].position.set(it.x / 100, 0, it.z / 100);
+    syncFurnEditorFields(); save(); renderFurnList();
+  } else say('여기는 안 돼요 — 벽이나 방 밖이에요.');
+});
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+function deleteItem(id) {
+  const it = state.items.find(i => i.id === id);
+  if (!it) return;
+  removeItemMesh(id);
+  state.items = state.items.filter(i => i.id !== id);
+  delete state.photos[id];
+  if (selItemId === id) { selItemId = null; $('furnEd').classList.remove('open'); }
+  applyHighlights(); save(); renderFurnList();
+  say(`'${it.name}' 삭제했어요.`);
+}
+
+// ================= 뷰 컨트롤 (버튼/휠) =================
+$('btnRotL').addEventListener('click', () => { isoYaw -= Math.PI / 4; });
+$('btnRotR').addEventListener('click', () => { isoYaw += Math.PI / 4; });
+$('btnZoomIn').addEventListener('click', () => zoomBy(0.85));
+$('btnZoomOut').addEventListener('click', () => zoomBy(1.18));
+$('btnReset').addEventListener('click', () => { isoYaw = Math.PI / 4; fitZoom(); });
+renderer.domElement.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY > 0 ? 1.1 : 0.9); }, { passive: false });
+
+// ================= 리사이즈/루프 =================
+function resize() {
+  const w = viewport.clientWidth, h = viewport.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h);
+  const hw = isoZoom * (w / h);
+  camera.left = -hw; camera.right = hw; camera.top = isoZoom; camera.bottom = -isoZoom;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+function animate() {
+  requestAnimationFrame(animate);
+  updateIsoCamera();
+  updateWallVisibility();
+  renderer.render(scene, camera);
+}
+// ================= 방 폼/색 =================
+function fillRoomForm() {
+  $('roomW').value = state.room.w;
+  $('roomD').value = state.room.d;
+  $('roomH').value = state.room.h;
+  $('wallColor').value = state.room.wallColor || '#e9e4da';
+  $('floorColor').value = state.room.floorColor || '#b98d5f';
+}
+function applyColors() {
+  if (floorMeshRef) floorMeshRef.material.color.set(state.room.floorColor);
+  if (wallMatRef) wallMatRef.color.set(state.room.wallColor);
+}
+$('wallColor').addEventListener('input', e => { state.room.wallColor = e.target.value; applyColors(); });
+$('floorColor').addEventListener('input', e => { state.room.floorColor = e.target.value; applyColors(); });
+$('wallColor').addEventListener('change', save);
+$('floorColor').addEventListener('change', save);
+$('applyRoom').addEventListener('click', () => {
+  const w = parseFloat($('roomW').value), d = parseFloat($('roomD').value), h = parseFloat($('roomH').value);
+  if (!(w >= 100 && w <= 3000 && d >= 100 && d <= 3000 && h >= 180 && h <= 600)) {
+    say('방은 가로·세로 100~3000cm, 높이는 180~600cm 범위예요.', 5000); return;
+  }
+  state.room.w = Math.round(w); state.room.d = Math.round(d); state.room.h = Math.round(h);
+  buildRoom();
+  state.items.forEach(it => {
+    pullToCenter(it);
+    const g = itemGroups[it.id];
+    if (g) g.position.set(it.x / 100, 0, it.z / 100);
+  });
+  fitZoom(); resize(); save(); renderFurnList();
+  say(`방 ${state.room.w}×${state.room.d}cm 적용했어요.`);
+});
+
+// ================= 구조 요소 UI =================
+const EL_NAMES = { door: '문', window: '창문', glassDoor: '통창', builtIn: '빌트인' };
+const WALL_NAMES = ['북(뒤)', '남(앞)', '동(오른쪽)', '서(왼쪽)'];
+function fillElemDefaults(type) {
+  const dft = EL_DEFAULTS[type] || EL_DEFAULTS.door;
+  $('elW').value = dft.w; $('elH').value = dft.h; $('elSill').value = dft.sill;
+  $('elDepthRow').style.display = type === 'builtIn' ? 'flex' : 'none';
+  if (type === 'builtIn') $('elDepth').value = dft.depth || 60;
+}
+$('elType').addEventListener('change', e => fillElemDefaults(e.target.value));
+$('addElem').addEventListener('click', () => {
+  const type = $('elType').value;
+  const dft = EL_DEFAULTS[type];
+  const el = {
+    id: nextId('e'), type,
+    wall: Math.max(0, Math.min(3, parseInt($('elWall').value, 10) || 0)),
+    t: parseFloat($('elT').value) || elemWallLen({ wall: parseInt($('elWall').value, 10) || 0 }) / 2,
+    w: parseFloat($('elW').value) || dft.w,
+    h: parseFloat($('elH').value) || dft.h,
+    sill: type === 'door' || type === 'glassDoor' ? 0 : (parseFloat($('elSill').value) || dft.sill),
+    color: $('elColor').value || '#8a5a33'
+  };
+  if (type === 'builtIn') el.depth = parseFloat($('elDepth').value) || dft.depth;
+  clampElemT(el);
+  state.elements.push(el);
+  rebuildElements(); renderElemList(); selectElem(el.id); save();
+  say(`${EL_NAMES[type]} 추가했어요 — 위치·크기는 아래에서 고칠 수 있어요.`);
+});
+function renderElemList() {
+  const box = $('elemList');
+  if (!state.elements.length) { box.innerHTML = '<div style="color:#777;font-size:12px;padding:4px 2px">구조 요소가 없어요.</div>'; return; }
+  box.innerHTML = '';
+  state.elements.forEach(el => {
+    const row = document.createElement('div');
+    row.className = 'itemRow' + (selElemId === el.id ? ' sel' : '');
+    row.innerHTML = `<div class="swatch" style="background:${esc(el.color || '#8a5a33')}"></div>
+      <div class="meta"><div class="nm">${EL_NAMES[el.type] || el.type}</div>
+      <div class="sz">${WALL_NAMES[el.wall]} · ${el.t}cm 지점 · ${el.w}×${el.h}cm</div></div>
+      <button class="danger" data-del="${el.id}" title="삭제">✕</button>`;
+    row.addEventListener('click', ev => {
+      if (ev.target.dataset && ev.target.dataset.del) return;
+      selectElem(el.id);
+    });
+    box.appendChild(row);
+  });
+  box.querySelectorAll('button[data-del]').forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); deleteElement(b.dataset.del); }));
+}
+function deleteElement(id) {
+  state.elements = state.elements.filter(e => e.id !== id);
+  if (selElemId === id) { selElemId = null; $('elemEd').classList.remove('open'); }
+  rebuildElements(); renderElemList(); save();
+}
+function openElemEditor(id) {
+  const el = state.elements.find(e => e.id === id);
+  if (!el) return;
+  $('edWall').value = el.wall;
+  $('edT').value = el.t;
+  $('edSill').value = el.sill || 0;
+  $('edW').value = el.w;
+  $('edH').value = el.h;
+  $('edDepthWrap').style.display = el.type === 'builtIn' ? '' : 'none';
+  if (el.type === 'builtIn') $('edDepth').value = el.depth || 60;
+  $('edColor').value = el.color || '#8a5a33';
+  $('elemEd').classList.add('open');
+}
+function onElemFieldChange() {
+  const el = state.elements.find(e => e.id === selElemId);
+  if (!el) return;
+  el.wall = Math.max(0, Math.min(3, parseInt($('edWall').value, 10) || 0));
+  el.t = parseFloat($('edT').value) || el.t;
+  el.w = Math.max(20, Math.min(1000, parseFloat($('edW').value) || el.w));
+  el.h = Math.max(20, Math.min(600, parseFloat($('edH').value) || el.h));
+  if (el.type !== 'door' && el.type !== 'glassDoor') el.sill = Math.max(0, Math.min(500, parseFloat($('edSill').value) || 0));
+  if (el.type === 'builtIn') el.depth = Math.max(20, Math.min(150, parseFloat($('edDepth').value) || el.depth || 60));
+  el.color = $('edColor').value;
+  clampElemT(el);
+  rebuildElements(); applyHighlights(); renderElemList(); save();
+}
+['edWall', 'edT', 'edSill', 'edW', 'edH', 'edDepth'].forEach(id => $(id).addEventListener('change', onElemFieldChange));
+$('edColor').addEventListener('input', onElemFieldChange);
+$('edDelete').addEventListener('click', () => { if (selElemId) deleteElement(selElemId); });
+
+// ================= 가구 UI =================
+let pendingPhoto = null;
+let spawnSeq = 0;
+function spawnPos() {
+  const n = spawnSeq++;
+  return { x: ((n % 5) - 2) * 45, z: (Math.floor(n / 5) % 3 - 1) * 45 };
+}
+function addFurniture(name, w, d, h, photo, color) {
+  const p = spawnPos();
+  const item = {
+    id: nextId('f'), name: name || '가구',
+    w: Math.max(1, w), d: Math.max(1, d), h: Math.max(1, h),
+    x: p.x, z: p.z, rot: 0,
+    color: color || COLORS[spawnSeq % COLORS.length]
+  };
+  if (photo) state.photos[item.id] = photo;
+  pullToCenter(item);
+  state.items.push(item);
+  addItemMesh(item);
+  save(); renderFurnList();
+  return item;
+}
+$('fPhoto').addEventListener('change', e => {
+  const file = e.target.files && e.target.files[0];
+  pendingPhoto = null;
+  $('photoPrev').style.display = 'none';
+  if (!file) return;
+  const rd = new FileReader();
+  rd.onload = () => { pendingPhoto = rd.result; $('photoPrev').src = pendingPhoto; $('photoPrev').style.display = 'block'; };
+  rd.readAsDataURL(file);
+});
+$('btnFetchImg').addEventListener('click', async () => {
+  const u = $('fUrl').value.trim();
+  if (!u) { say('쇼핑몰 URL을 먼저 붙여넣어요.', 3000); return; }
+  say('이미지 가져오는 중…', 15000);
+  try {
+    const resp = await fetch('/fetch-image?url=' + encodeURIComponent(u));
+    if (!resp.ok) throw new Error('proxy ' + resp.status);
+    const blob = await resp.blob();
+    if (!blob.type.startsWith('image/')) throw new Error('not an image');
+    const rd = new FileReader();
+    rd.onload = () => {
+      pendingPhoto = rd.result;
+      $('photoPrev').src = pendingPhoto;
+      $('photoPrev').style.display = 'block';
+      say('이미지를 가져왔어요 — "+ 가구 추가"를 누르면 배치돼요.');
+    };
+    rd.readAsDataURL(blob);
+  } catch (e) {
+    say('가져오기에 실패했어요. mall 페이지에서 제품 이미지를 우클릭 → 이미지 주소 복사해서 여기에 다시 붙여넣거나, 파일을 업로드해요.', 9000);
+  }
+});
+$('addFurn').addEventListener('click', () => {
+  const name = $('fName').value.trim();
+  const w = parseFloat($('fW').value), d = parseFloat($('fD').value), h = parseFloat($('fH').value);
+  if (!name) { say('가구 이름을 넣어요.', 3000); return; }
+  if (!(w > 0 && d > 0 && h > 0)) { say('사이즈(가로·세로·높이)를 cm로 넣어요.', 4000); return; }
+  addFurniture(name, w, d, h, pendingPhoto, $('fColor').value);
+  say(`'${name}' 추가했어요 — 방 가운데 쯤 생겼어요. 드래그나 방향키로 움직여요.`);
+  $('fName').value = ''; $('fW').value = ''; $('fD').value = ''; $('fH').value = '';
+  $('fPhoto').value = ''; pendingPhoto = null; $('photoPrev').style.display = 'none';
+});
+function renderFurnList() {
+  const box = $('furnList');
+  if (!state.items.length) { box.innerHTML = '<div style="color:#777;font-size:12px;padding:4px 2px">가구가 없어요.</div>'; return; }
+  box.innerHTML = '';
+  state.items.forEach(it => {
+    const row = document.createElement('div');
+    row.className = 'itemRow' + (selItemId === it.id ? ' sel' : '');
+    const ph = state.photos[it.id];
+    const thumb = ph ? `<img class="thumb" src="${ph}" alt="">` : `<div class="swatch" style="background:${esc(it.color || '#8ecae6')}"></div>`;
+    row.innerHTML = `${thumb}<div class="meta"><div class="nm">${esc(it.name)}</div>
+      <div class="sz">${it.w}×${it.d}×${it.h}cm · (${Math.round(it.x)}, ${Math.round(it.z)})</div></div>
+      <button class="danger" data-del="${it.id}" title="삭제">✕</button>`;
+    row.addEventListener('click', ev => {
+      if (ev.target.dataset && ev.target.dataset.del) return;
+      selectItem(it.id);
+    });
+    box.appendChild(row);
+  });
+  box.querySelectorAll('button[data-del]').forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); deleteItem(b.dataset.del); }));
+}
+function curItem() { return state.items.find(i => i.id === selItemId) || null; }
+function openFurnEditor(id) {
+  const it = state.items.find(i => i.id === id);
+  if (!it) { $('furnEd').classList.remove('open'); return; }
+  $('feName').textContent = `선택한 가구: ${it.name}`;
+  $('furnEd').classList.add('open');
+  syncFurnEditorFields();
+}
+function syncFurnEditorFields() {
+  const it = curItem();
+  if (!it || !$('furnEd').classList.contains('open')) return;
+  $('feX').value = Math.round(it.x);
+  $('feZ').value = Math.round(it.z);
+  $('feR').value = it.rot || 0;
+  $('feW').value = it.w; $('feD').value = it.d; $('feH').value = it.h;
+}
+function onFurnPosChange() {
+  const it = curItem(); if (!it) return;
+  let x = parseFloat($('feX').value), z = parseFloat($('feZ').value), r = parseFloat($('feR').value);
+  if (isNaN(x) || isNaN(z)) { say('위치는 숫자(c m)예요.'); syncFurnEditorFields(); return; }
+  x = Math.round(x); z = Math.round(z); r = isNaN(r) ? (it.rot || 0) : ((r % 360) + 360) % 360;
+  if (!cornersFit(x, z, r, it.w, it.d)) { say('여기는 안 돼요 — 벽이나 방 밖이에요. 값을 되돌려요.'); syncFurnEditorFields(); return; }
+  it.x = x; it.z = z; it.rot = r;
+  const g = itemGroups[it.id];
+  if (g) { g.position.set(x / 100, 0, z / 100); g.rotation.y = r * Math.PI / 180; }
+  save(); renderFurnList();
+}
+['feX', 'feZ', 'feR'].forEach(id => $(id).addEventListener('change', onFurnPosChange));
+document.querySelectorAll('#furnEd .stepper button[data-step]').forEach(b => {
+  b.addEventListener('click', () => {
+    const it = curItem(); if (!it) return;
+    const m = String(b.dataset.step).match(/^([xzr])([+-]\d+)$/);
+    if (!m) return;
+    const dv = parseInt(m[2], 10);
+    if (m[1] === 'x') $('feX').value = (parseFloat($('feX').value) || it.x) + dv;
+    else if (m[1] === 'z') $('feZ').value = (parseFloat($('feZ').value) || it.z) + dv;
+    else $('feR').value = (parseFloat($('feR').value) || 0) + dv;
+    onFurnPosChange();
+  });
+});
+function onFurnSizeChange() {
+  const it = curItem(); if (!it) return;
+  const w = parseFloat($('feW').value), d = parseFloat($('feD').value), h = parseFloat($('feH').value);
+  if (!(w > 0 && d > 0 && h > 0)) { say('사이즈는 모두 양수 cm예요.'); syncFurnEditorFields(); return; }
+  it.w = Math.round(w); it.d = Math.round(d); it.h = Math.round(h);
+  removeItemMesh(it.id);
+  pullToCenter(it);
+  addItemMesh(it);
+  applyHighlights(); save(); renderFurnList(); syncFurnEditorFields();
+}
+['feW', 'feD', 'feH'].forEach(id => $(id).addEventListener('change', onFurnSizeChange));
+$('feDelete').addEventListener('click', () => { if (selItemId) deleteItem(selItemId); });
+
+// ================= 프리셋 라이브러리 =================
+function renderLib() {
+  const box = $('libList');
+  if (!libPresets.length) { box.innerHTML = '<div style="color:#777;font-size:12px;padding:4px 2px">저장된 프리셋이 없어요.</div>'; return; }
+  box.innerHTML = '';
+  libPresets.forEach(p => {
+    const row = document.createElement('div');
+    row.className = 'itemRow';
+    const thumb = p.photo ? `<img class="thumb" src="${p.photo}" alt="">` : `<div class="swatch" style="background:${esc(p.color || '#8ecae6')}"></div>`;
+    row.innerHTML = `${thumb}<div class="meta"><div class="nm">${esc(p.name)}</div><div class="sz">${p.w}×${p.d}×${p.h}cm</div></div>
+      <button class="mini" data-load="${p.id}">불러오기</button>
+      <button class="danger" data-del="${p.id}">✕</button>`;
+    box.appendChild(row);
+  });
+  box.querySelectorAll('button[data-load]').forEach(b => b.addEventListener('click', () => loadPreset(b.dataset.load)));
+  box.querySelectorAll('button[data-del]').forEach(b => b.addEventListener('click', () => {
+    libPresets = libPresets.filter(p => p.id !== b.dataset.del);
+    libSave(libPresets); renderLib();
+  }));
+}
+function savePresetFromItem(id) {
+  const it = state.items.find(i => i.id === id);
+  if (!it) return;
+  const preset = { id: nextId('p'), name: it.name, w: it.w, d: it.d, h: it.h, color: it.color || '#8ecae6', photo: state.photos[id] || null };
+  libPresets.unshift(preset);
+  if (!libSave(libPresets)) {
+    const lite = libPresets.map(p => Object.assign({}, p, { photo: null }));
+    if (libSave(lite)) { libPresets = lite; say('프리셋 저장했어요 — 사진만 제외했어요.', 5000); }
+    else { libPresets.shift(); return; }
+  }
+  renderLib();
+  say(`'${preset.name}'을(를) 프리셋에 저장했어요.`);
+}
+function loadPreset(pid) {
+  const p = libPresets.find(x => x.id === pid);
+  if (!p) return;
+  addFurniture(p.name, p.w, p.d, p.h, p.photo, p.color);
+  say(`'${p.name}' 프리셋을 불러왔어요.`);
+}
+$('fePreset').addEventListener('click', () => { if (selItemId) savePresetFromItem(selItemId); });
+
+// ================= 참고 이미지 패널 =================
+$('btnRef').addEventListener('click', () => $('refPanel').classList.toggle('open'));
+$('refAdd').addEventListener('click', () => $('refFile').click());
+$('refFile').addEventListener('change', e => {
+  const files = Array.from(e.target.files || []);
+  files.forEach(f => {
+    const rd = new FileReader();
+    rd.onload = () => addRefImg(rd.result);
+    rd.readAsDataURL(f);
+  });
+  e.target.value = '';
+});
+function addRefImg(url) {
+  const div = document.createElement('div');
+  div.className = 'refItem';
+  const img = document.createElement('img');
+  img.src = url;
+  const b = document.createElement('button');
+  b.textContent = '✕';
+  b.title = '제거';
+  b.addEventListener('click', () => div.remove());
+  div.appendChild(img); div.appendChild(b);
+  $('refList').appendChild(div);
+  $('refPanel').classList.add('open');
+}
+
+// ================= 부트 =================
+buildRoom();
+state.items.forEach(it => { if (!it.color) it.color = '#8ecae6'; addItemMesh(it); });
+rebuildOverlaps();
+fillRoomForm();
+fillElemDefaults($('elType').value);
+$('elT').value = '';
+fitZoom(); resize(); renderElemList(); renderFurnList(); renderLib();
+say('환영해요 — 방 크기를 넣고 가구·문·창문을 배치해요.', 5000);
+animate();
+
+// ================= 테스트 훅 =================
+window.rp = {
+  get state() { return state; },
+  errors: () => window.__errs.slice(),
+  itemCount: () => state.items.length,
+  elemCount: () => state.elements.length,
+  addItem: (name, w, d, h, photo, color) => addFurniture(name, w, d, h, photo || null, color || null),
+  removeItem: id => deleteItem(id),
+  moveItem: (id, x, z) => {
+    const it = state.items.find(i => i.id === id);
+    if (!it) return false;
+    if (!cornersFit(x, z, it.rot || 0, it.w, it.d)) return false;
+    it.x = Math.round(x); it.z = Math.round(z);
+    const g = itemGroups[id]; if (g) g.position.set(it.x / 100, 0, it.z / 100);
+    save(); return true;
+  },
+  selectItem: id => selectItem(id),
+  addElement: (type, o) => {
+    const dft = EL_DEFAULTS[type] || EL_DEFAULTS.door;
+    const el = Object.assign({
+      id: nextId('e'), type, wall: 0, t: state.room.w / 2,
+      w: dft.w, h: dft.h, sill: dft.sill, color: '#8a5a33'
+    }, o || {});
+    if (type === 'builtIn' && el.depth == null) el.depth = dft.depth;
+    clampElemT(el);
+    state.elements.push(el);
+    rebuildElements(); renderElemList(); save();
+    return el;
+  },
+  deleteElement: id => deleteElement(id),
+  setRoom: (w, d, h) => {
+    state.room.w = w; state.room.d = d; state.room.h = h;
+    buildRoom();
+    state.items.forEach(it => { pullToCenter(it); const g = itemGroups[it.id]; if (g) g.position.set(it.x / 100, 0, it.z / 100); });
+    fitZoom(); resize(); fillRoomForm(); save();
+  },
+  setIso: deg => { isoYaw = deg * Math.PI / 180; },
+  getSel: () => ({ item: selItemId, elem: selElemId }),
+  overlapCount: () => overlapGroup ? overlapGroup.children.length : -1,
+  addRefImage: url => addRefImg(url),
+  lib: {
+    list: () => libPresets.slice(),
+    saveFromItem: id => savePresetFromItem(id),
+    load: pid => loadPreset(pid),
+    remove: pid => { libPresets = libPresets.filter(p => p.id !== pid); libSave(libPresets); renderLib(); }
+  }
+};
+})();
+</script>
+</body>
+</html>

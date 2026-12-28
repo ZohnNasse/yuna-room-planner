@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/fetch-image", "destination": "/api/fetch-image" }
+  ]
+}
