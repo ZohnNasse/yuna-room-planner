@@ -53,15 +53,17 @@
   }
   #backdrop { display: none; position: fixed; inset: 0; z-index: 35; background: rgba(0,0,0,.45); }
   @media (max-width: 768px) {
-    #menuBtn { display: block; }
+    /* 모바일: 상하 분할 — 위 3D 뷰, 아래 메뉴 고정 (오빠 선택 2026-12-28) */
+    #app { flex-direction: column; }
+    #viewport { flex: 1 1 auto; min-height: 0; }
+    #menuBtn { display: none !important; }
+    #backdrop { display: none !important; }
     #sidebar {
-      position: fixed; top: 0; right: 0; bottom: 0; z-index: 38; height: 100%;
-      width: min(340px, 88vw);
-      transform: translateX(105%); transition: transform .22s ease;
-      box-shadow: -8px 0 24px rgba(0,0,0,.5);
+      position: static; width: 100%; flex: 0 0 auto;
+      height: 42vh; height: 42dvh;
+      border-left: none; border-top: 1px solid #3a3d42;
+      transform: none !important; box-shadow: 0 -6px 20px rgba(0,0,0,.35);
     }
-    #sidebar.open { transform: translateX(0); }
-    #backdrop.show { display: block; }
     #refPanel {
       position: fixed; top: 0; left: 0; bottom: 0; z-index: 38;
       width: min(280px, 82vw); display: block;
