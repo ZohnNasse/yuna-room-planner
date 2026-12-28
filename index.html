@@ -114,6 +114,14 @@
   .editorBox.open { display: block; }
   .editorBox h3 { font-size: 12.5px; color: #ffd166; margin-bottom: 4px; }
   #status { min-height: 17px; font-size: 12px; color: #8fd694; margin-top: 8px; line-height: 1.5; }
+  /* 모바일 제스처 가로채기 방지 — 포인터 드래그가 터치가 스크롤/줌으로 전환되는 것 막음 */
+  #viewport canvas { touch-action: none; }
+  #cancelPlace {
+    display: none; position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+    z-index: 30; padding: 9px 16px; font-size: 14px;
+    background: rgba(178,52,52,.94); border: 1px solid #e08a8a; color: #fff;
+  }
+  #cancelPlace.show { display: block; }
   .helpBody { font-size: 12px; color: #b9bec5; line-height: 1.75; margin-top: 7px; }
   kbd { background: #1c1e21; border: 1px solid #4a4d52; border-radius: 4px; padding: 0 5px; font-size: 11px; font-family: inherit; }
 </style>
@@ -129,6 +137,7 @@
   </div>
 
   <div id="viewport">
+    <button id="cancelPlace">❌ 배치 취소</button>
     <button id="menuBtn" title="메뉴 열기/닫기">☰</button>
     <div id="vpBar">
       <button id="btnRef" title="참고 이미지 패널 열기/닫기">🖼 참고</button>
@@ -169,15 +178,6 @@
             <option value="builtIn">빌트인</option>
           </select>
         </div>
-        <div><label>벽</label>
-          <select id="elWall">
-            <option value="0">북 (뒤)</option>
-            <option value="1">남 (앞)</option>
-            <option value="2">동 (오른쪽)</option>
-            <option value="3">서 (왼쪽)</option>
-          </select>
-        </div>
-        <div><label>위치 (왼쪽 모서리부터 cm)</label><input type="number" id="elT" min="0" step="5"></div>
       </div>
       <div class="row3">
         <div><label>너비</label><input type="number" id="elW" min="20" max="1000" step="5"></div>
@@ -188,7 +188,7 @@
         <div><label>돌출 깊이 (빌트인)</label><input type="number" id="elDepth" min="20" max="150" step="5"></div>
       </div>
       <div class="colorRow"><span>색</span><input type="color" id="elColor" value="#8a5a33"></div>
-      <button class="primary" id="addElem">+ 요소 추가</button>
+      <button class="primary" id="addElem">🎯 벽에 배치하기</button>
       <div id="elemList" style="margin-top:8px"></div>
       <div class="editorBox" id="elemEd">
         <h3>선택한 요소 편집</h3>
@@ -473,6 +473,99 @@ function rebuildElements() {
     elemGroups[el.id] = g;
   });
 }
+// ================= 요소 배치 (심즈 스타일) =================
+let placeMode = null; // { draft, ghost, valid, isNew, origId }
+function collectWallMeshes() {
+  const arr = [];
+  wallGroups.forEach((g, wi) => {
+    if (!g || !g.visible) return;
+    g.traverse(c => { if (c.isMesh && !c.userData.elementId) { c.userData._wi = wi; arr.push(c); } });
+  });
+  return arr;
+}
+function wallHitInfo(ndc) {
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(collectWallMeshes(), false);
+  if (!hits.length) return null;
+  const wi = hits[0].object.userData._wi;
+  if (wi == null) return null;
+  const W = state.room.w, D = state.room.d;
+  const xcm = hits[0].point.x * 100, zcm = hits[0].point.z * 100;
+  let t;
+  if (wi === 0) t = xcm + W / 2;        // 북벽: x = -halfW + t
+  else if (wi === 1) t = W / 2 - xcm;   // 남벽: x = halfW - t
+  else if (wi === 2) t = zcm + D / 2;   // 동벽: z = -halfD + t
+  else t = D / 2 - zcm;                 // 서벽: z = halfD - t
+  return { wall: wi, t: Math.round(t) };
+}
+function elemValidFor(draft, excludeId) {
+  const len = (draft.wall === 2 || draft.wall === 3) ? state.room.d : state.room.w;
+  if (draft.t - draft.w / 2 < 5 || draft.t + draft.w / 2 > len - 5) return false;
+  if ((draft.sill || 0) + draft.h > state.room.h) return false;
+  for (const el of state.elements) {
+    if (el.id === excludeId || (el.wall | 0) !== draft.wall) continue;
+    if (Math.abs(el.t - draft.t) < (el.w + draft.w) / 2 + 5) return false; // 같은 벽 겹침 방지(5cm 간격)
+  }
+  return true;
+}
+function makeGhost(draft) {
+  const g = buildElemMesh(draft);
+  g.traverse(c => {
+    if (c.isLineSegments) { c.visible = false; return; }
+    if (c.isMesh) {
+      const old = c.material;
+      c.material = new THREE.MeshBasicMaterial({ color: 0x35d07f, transparent: true, opacity: 0.55, depthWrite: false });
+      if (old && old.dispose) old.dispose();
+    }
+  });
+  return g;
+}
+function setGhostColor(g, ok) {
+  const hex = ok ? 0x35d07f : 0xff4444;
+  g.traverse(c => { if (c.isMesh && c.material && c.material.color) c.material.color.setHex(hex); });
+}
+function updatePlaceFromEvent(e) {
+  if (!placeMode) return;
+  const hit = wallHitInfo(ndcFromEvent(e));
+  if (!hit) { if (placeMode.ghost) placeMode.ghost.visible = false; placeMode.valid = false; return; }
+  placeMode.draft.wall = hit.wall;
+  placeMode.draft.t = hit.t;
+  if (placeMode.ghost) { scene.remove(placeMode.ghost); disposeGroup(placeMode.ghost); }
+  const g = makeGhost(placeMode.draft);
+  placeMode.valid = elemValidFor(placeMode.draft, placeMode.origId);
+  setGhostColor(g, placeMode.valid);
+  scene.add(g);
+  placeMode.ghost = g;
+}
+function startPlaceMode(draft, isNew, origId) {
+  placeMode = { draft, ghost: null, valid: false, isNew, origId: origId || null };
+  $('cancelPlace').classList.add('show');
+  say(isNew ? '벽을 탭해서 놓아요 — 초록은 설치 가능, 빨강은 안 돼요. 취소는 아래 ❌.'
+            : '드래그로 움직여요 — 새 자리에서 놔줘요. 빨강이면 원래 자리로 돌아가요.', 7000);
+}
+function exitPlaceMode() {
+  if (placeMode) {
+    if (placeMode.ghost) { scene.remove(placeMode.ghost); disposeGroup(placeMode.ghost); }
+    if (placeMode.origId) { const g = elemGroups[placeMode.origId]; if (g) g.visible = true; }
+  }
+  placeMode = null;
+  $('cancelPlace').classList.remove('show');
+}
+function commitPlace() {
+  const d = placeMode.draft;
+  if (placeMode.isNew) {
+    const el = Object.assign({}, d, { id: nextId('e') });
+    state.elements.push(el);
+    rebuildElements(); renderElemList(); selectElem(el.id); save();
+    say(`${EL_NAMES[el.type] || '요소'}를 배치했어요 — 아래 편집기로 다듬어요.`);
+  } else {
+    const el = state.elements.find(x => x.id === placeMode.origId);
+    if (el) { el.wall = d.wall; el.t = d.t; rebuildElements(); renderElemList(); save(); say('요소를 옮겼어요.'); }
+  }
+  exitPlaceMode();
+}
+$('cancelPlace').addEventListener('click', () => { exitPlaceMode(); say('배치를 취소했어요.'); });
+
 // ================= 가구 mesh =================
 function makeLabelSprite(text) {
   const cv = document.createElement('canvas');
@@ -660,8 +753,10 @@ function selectElem(id) { selElemId = id; selItemId = null; applyHighlights(); r
 function deselectAll() { selItemId = null; selElemId = null; applyHighlights(); renderFurnList(); renderElemList(); $('furnEd').classList.remove('open'); $('elemEd').classList.remove('open'); }
 
 let downInfo = null;
+let elemDragPending = null; // { id, sx, sy } — 요소 탭/드래그 구분
 renderer.domElement.addEventListener('pointerdown', e => {
-  if (e.button !== 0) return;
+  if (e.button !== 0 && e.pointerType === 'mouse') return;
+  if (placeMode) { updatePlaceFromEvent(e); return; } // 배치 모드: 만나는 지점에 미리보기
   const pick = pickAt(ndcFromEvent(e));
   downInfo = { x: e.clientX, y: e.clientY, pick };
   if (pick && pick.kind === 'item') {
@@ -671,9 +766,24 @@ renderer.domElement.addEventListener('pointerdown', e => {
       dragState = { id: pick.id, offX: it.x - hit.x, offZ: it.z - hit.z, moved: false };
       renderer.domElement.setPointerCapture(e.pointerId);
     }
+  } else if (pick && pick.kind === 'elem') {
+    elemDragPending = { id: pick.id, sx: e.clientX, sy: e.clientY };
   }
 });
 renderer.domElement.addEventListener('pointermove', e => {
+  if (placeMode) { updatePlaceFromEvent(e); return; }
+  if (elemDragPending && !dragState) {
+    const dx = e.clientX - elemDragPending.sx, dy = e.clientY - elemDragPending.sy;
+    if (dx * dx + dy * dy > 36) { // 6px 넘으면 요소 이동 시작
+      const el = state.elements.find(x => x.id === elemDragPending.id);
+      elemDragPending = null;
+      if (el) {
+        const g = elemGroups[el.id]; if (g) g.visible = false;
+        startPlaceMode(Object.assign({}, el), false, el.id);
+        updatePlaceFromEvent(e);
+      }
+    }
+  }
   if (dragState) {
     const it = state.items.find(i => i.id === dragState.id);
     const hit = planeHitCm(ndcFromEvent(e));
@@ -692,6 +802,18 @@ renderer.domElement.addEventListener('pointermove', e => {
   renderer.domElement.style.cursor = pick ? 'pointer' : 'default';
 });
 renderer.domElement.addEventListener('pointerup', e => {
+  if (placeMode) {
+    updatePlaceFromEvent(e);
+    const hasGhost = !!(placeMode.ghost && placeMode.ghost.visible);
+    if (!placeMode.isNew) { // 기존 요소 이동: 뗄 때 무조건 종료
+      if (hasGhost && placeMode.valid) commitPlace();
+      else { exitPlaceMode(); say(hasGhost ? '여기는 안 돼요 — 원래 자리로 돌아갔어요.' : '이동을 취소했어요.'); }
+      return;
+    }
+    if (hasGhost && placeMode.valid) commitPlace();
+    else if (hasGhost) say("여기는 안 돼요 — 벽 끝이나 다른 요소랑 겹치거나 천장보다 높아요.", 4000); // 잘못된 자리: 배치 모드 유지, 재시도
+    return;
+  }
   const movedFar = downInfo && (Math.abs(e.clientX - downInfo.x) > 4 || Math.abs(e.clientY - downInfo.y) > 4);
   if (dragState && !dragState.moved) selectItem(dragState.id);
   else if (!movedFar && downInfo && downInfo.pick) {
@@ -699,7 +821,11 @@ renderer.domElement.addEventListener('pointerup', e => {
     else if (downInfo.pick.kind === 'item') selectItem(downInfo.pick.id);
   } else if (!movedFar && downInfo && !downInfo.pick) deselectAll();
   if (dragState && dragState.moved) { save(); renderFurnList(); }
-  dragState = null; downInfo = null;
+  dragState = null; downInfo = null; elemDragPending = null;
+});
+renderer.domElement.addEventListener('pointercancel', () => {
+  if (placeMode && !placeMode.isNew) exitPlaceMode();
+  elemDragPending = null;
 });
 
 // ================= 키보드 =================
@@ -708,6 +834,7 @@ addEventListener('keydown', e => {
   const tag = (e.target && e.target.tagName) || '';
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   keys[e.key.toLowerCase()] = true;
+  if (e.key === 'Escape') { if (placeMode) { exitPlaceMode(); say('배치를 취소했어요.'); } return; }
   if (e.key === '[') { isoYaw -= Math.PI / 4; return; }
   if (e.key === ']') { isoYaw += Math.PI / 4; return; }
   if (e.key === '+' || e.key === '=') { zoomBy(0.85); return; }
@@ -832,20 +959,15 @@ $('elType').addEventListener('change', e => fillElemDefaults(e.target.value));
 $('addElem').addEventListener('click', () => {
   const type = $('elType').value;
   const dft = EL_DEFAULTS[type];
-  const el = {
-    id: nextId('e'), type,
-    wall: Math.max(0, Math.min(3, parseInt($('elWall').value, 10) || 0)),
-    t: parseFloat($('elT').value) || elemWallLen({ wall: parseInt($('elWall').value, 10) || 0 }) / 2,
-    w: parseFloat($('elW').value) || dft.w,
-    h: parseFloat($('elH').value) || dft.h,
+  const draft = {
+    id: null, type, wall: 0, t: 0,
+    w: Math.max(20, Math.min(1000, parseFloat($('elW').value) || dft.w)),
+    h: Math.max(20, Math.min(600, parseFloat($('elH').value) || dft.h)),
     sill: type === 'door' || type === 'glassDoor' ? 0 : (parseFloat($('elSill').value) || dft.sill),
     color: $('elColor').value || '#8a5a33'
   };
-  if (type === 'builtIn') el.depth = parseFloat($('elDepth').value) || dft.depth;
-  clampElemT(el);
-  state.elements.push(el);
-  rebuildElements(); renderElemList(); selectElem(el.id); save();
-  say(`${EL_NAMES[type]} 추가했어요 — 위치·크기는 아래에서 고칠 수 있어요.`);
+  if (type === 'builtIn') draft.depth = Math.max(20, Math.min(150, parseFloat($('elDepth').value) || dft.depth));
+  startPlaceMode(draft, true, null);
 });
 function renderElemList() {
   const box = $('elemList');
@@ -1109,7 +1231,6 @@ state.items.forEach(it => { if (!it.color) it.color = '#8ecae6'; addItemMesh(it)
 rebuildOverlaps();
 fillRoomForm();
 fillElemDefaults($('elType').value);
-$('elT').value = '';
 fitZoom(); resize(); renderElemList(); renderFurnList(); renderLib();
 say('환영해요 — 방 크기를 넣고 가구·문·창문을 배치해요.', 5000);
 animate();
@@ -1120,6 +1241,15 @@ window.rp = {
   errors: () => window.__errs.slice(),
   itemCount: () => state.items.length,
   elemCount: () => state.elements.length,
+  projectToClient: (xm, ym, zm) => {
+    const v = new THREE.Vector3(xm, ym, zm).project(camera);
+    const r = renderer.domElement.getBoundingClientRect();
+    return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
+  },
+  wallBoxDims: () => wallGroups.map(g => {
+    let d = null; if (g) g.traverse(c => { if (c.isMesh && c.geometry.parameters) d = [c.geometry.parameters.width, c.geometry.parameters.height, c.geometry.parameters.depth]; });
+    return d ? d.map(n => Math.round(n * 100) / 100) : null;
+  }),
   addItem: (name, w, d, h, photo, color) => addFurniture(name, w, d, h, photo || null, color || null),
   removeItem: id => deleteItem(id),
   moveItem: (id, x, z) => {
@@ -1152,6 +1282,21 @@ window.rp = {
   },
   setIso: deg => { isoYaw = deg * Math.PI / 180; },
   getSel: () => ({ item: selItemId, elem: selElemId }),
+  pickAtClient: (x, y) => pickAt(ndcFromEvent({ clientX: x, clientY: y })),
+  dragPending: () => elemDragPending,
+  elemVisible: id => { const g = elemGroups[id]; return g ? g.visible : null; },
+  elemWorldPos: id => {
+    const g = elemGroups[id]; if (!g) return null;
+    let r = null;
+    g.traverse(c => { if (c.isMesh && c.userData.elementId) { const v = new THREE.Vector3(); c.getWorldPosition(v); r = { x: Math.round(v.x*1000)/1000, y: Math.round(v.y*1000)/1000, z: Math.round(v.z*1000)/1000, groupVis: g.visible, parentVis: g.parent ? g.parent.visible : null }; } });
+    return r;
+  },
+  debugRay: (x, y) => {
+    raycaster.setFromCamera(ndcFromEvent({ clientX: x, clientY: y }), camera);
+    const hits = raycaster.intersectObjects(scene.children, true);
+    return hits.slice(0, 6).map(h => ({ type: h.object.type, itemId: (h.object.userData || {}).itemId || null, elemId: (h.object.userData || {}).elementId || null, vis: h.object.visible, dist: Math.round(h.distance * 100) / 100 }));
+  },
+  get placing() { return placeMode ? { isNew: placeMode.isNew, valid: placeMode.valid, wall: placeMode.draft.wall, t: placeMode.draft.t, ghostVisible: !!(placeMode.ghost && placeMode.ghost.visible) } : null; },
   overlapCount: () => overlapGroup ? overlapGroup.children.length : -1,
   addRefImage: url => addRefImg(url),
   lib: {
