@@ -1,5 +1,6 @@
 {
   "rewrites": [
-    { "source": "/fetch-image", "destination": "/api/fetch-image" }
+    { "source": "/fetch-image", "destination": "/api/fetch-image" },
+    { "source": "/fetch-dims", "destination": "/api/fetch-dims" }
   ]
 }

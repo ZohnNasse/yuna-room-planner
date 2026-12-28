@@ -68,11 +68,102 @@ def fetch(url, depth=0):
         return fetch(img_url, depth + 1)
 
 
+def extract_dims(html):
+    """JSON-LD Product 블록에서 치수(cm) 추출. {name,w,d,h,color} 또는 None."""
+    import json as _json
+    blocks = re.findall(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>([\s\S]*?)</script>', html, re.I)
+
+    def find_product(node):
+        if isinstance(node, list):
+            for x in node:
+                r = find_product(x)
+                if r:
+                    return r
+            return None
+        if not isinstance(node, dict):
+            return None
+        t = node.get('@type')
+        types = t if isinstance(t, list) else [t]
+        if any(str(x).lower() == 'product' for x in types if x):
+            return node
+        for k in ('mainEntity', 'itemListElement', '@graph', 'product', 'item'):
+            if node.get(k):
+                r = find_product(node[k])
+                if r:
+                    return r
+        return None
+
+    def num(v):
+        if v is None:
+            return None
+        if isinstance(v, dict):
+            v = v.get('@value', v.get('value'))
+        if v is None:
+            return None
+        m = re.search(r'(\d+(?:\.\d+)?)', str(v))
+        if not m:
+            return None
+        n = float(m.group(1))
+        return round(n, 1) if 0 < n < 3000 else None
+
+    for b in blocks:
+        try:
+            data = _json.loads(b)
+        except Exception:
+            continue
+        prod = find_product(data)
+        if not prod:
+            continue
+        w = next((num(prod.get(k)) for k in ('width', 'Width') if num(prod.get(k)) is not None), None)
+        d = next((num(prod.get(k)) for k in ('depth', 'Depth') if num(prod.get(k)) is not None), None)
+        h = next((num(prod.get(k)) for k in ('height', 'Height') if num(prod.get(k)) is not None), None)
+        if w is None and d is None and h is None:
+            continue
+        name = prod.get('name')
+        color = prod.get('color')
+        return {
+            'ok': True,
+            'name': name[:80] if isinstance(name, str) else None,
+            'color': color if isinstance(color, str) else None,
+            'w': w, 'd': d, 'h': h,
+        }
+    return None
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=ROOT, **kw)
 
     def do_GET(self):
+        if self.path.startswith('/fetch-dims'):
+            qs = parse_qs(urlparse(self.path).query)
+            url = (qs.get('url') or [''])[0]
+            if not safe_url(url):
+                self.send_error(422, 'invalid or blocked url')
+                return
+            import json as _json
+            try:
+                req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': 'text/html,*/*'})
+                ctx = ssl.create_default_context()
+                with urllib.request.urlopen(req, timeout=12, context=ctx) as r:
+                    data = r.read(3 * 1024 * 1024 + 1)
+                if len(data) > 3 * 1024 * 1024:
+                    raise ValueError('page too large')
+                dims = extract_dims(data.decode('utf-8', 'ignore'))
+            except Exception as e:  # noqa: BLE001
+                self.send_error(422, 'fetch failed: %s' % e)
+                return
+            if not dims:
+                self.send_error(422, 'no structured dimensions on this page')
+                return
+            body = _json.dumps(dims).encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.startswith('/fetch-image'):
             qs = parse_qs(urlparse(self.path).query)
             url = (qs.get('url') or [''])[0]

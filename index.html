@@ -235,7 +235,7 @@
       <label>사진 (선택 — 박스에 입혀져)</label>
       <input type="file" id="fPhoto" accept="image/*">
       <img id="photoPrev" alt="미리보기">
-      <label>또는 쇼핑몰 제품 페이지 URL (자동으로 이미지 가져옴)</label>
+      <label>또는 쇼핑몰 제품 페이지 URL (이미지·사이즈 자동 가져옴)</label>
       <div style="display:flex;gap:6px"><input type="text" id="fUrl" placeholder="https://www.ikea.com/kr/ko/p/..." style="flex:1"><button class="mini" id="btnFetchImg">가져오기</button></div>
       <button class="primary" id="addFurn">+ 가구 추가</button>
       <div id="furnList" style="margin-top:8px"></div>
@@ -280,7 +280,7 @@
         <kbd>Q</kbd>/<kbd>E</kbd> 가구 15° 회전 · <kbd>X</kbd> 선택한 것 삭제<br>
         구조 요소는 "🎯 벽에 배치하기" → 벽 위 초록 자리 탭. 빌트인 문은 여닫이/미닫이 + 열림 확인 가능.<br>
         가구가 겹치면 겹치는 부분만 붉게 보여줘요.<br>
-        쇼핑몰 제품 페이지 URL을 넣으면 제품 이미지가 자동으로 가져와져.<br>
+        쇼핑몰 제품 페이지 URL을 넣으면 제품 이미지와 치수(구조화 데이터가 있는 사이트 — 이케아 등)를 자동으로 가져와서 사이즈 칸을 채워줘.<br>
         벽은 보는 쪽에 오면 자동으로 숨겨져 (인형의 방처럼).<br>
         방·가구·배치는 이 브라우저에 자동 저장. 가구 프리셋·방 프리셋도 그렇게 저장돼.
       </div>
@@ -1263,23 +1263,38 @@ $('fPhoto').addEventListener('change', e => {
 $('btnFetchImg').addEventListener('click', async () => {
   const u = $('fUrl').value.trim();
   if (!u) { say('쇼핑몰 URL을 먼저 붙여넣어요.', 3000); return; }
-  say('이미지 가져오는 중…', 15000);
-  try {
-    const resp = await fetch('/fetch-image?url=' + encodeURIComponent(u));
-    if (!resp.ok) throw new Error('proxy ' + resp.status);
-    const blob = await resp.blob();
-    if (!blob.type.startsWith('image/')) throw new Error('not an image');
+  say('이미지·사이즈 가져오는 중…', 15000);
+  const [imgRes, dimRes] = await Promise.allSettled([
+    fetch('/fetch-image?url=' + encodeURIComponent(u)).then(async r => {
+      if (!r.ok) throw new Error('proxy ' + r.status);
+      const b = await r.blob();
+      if (!b.type.startsWith('image/')) throw new Error('not an image');
+      return b;
+    }),
+    fetch('/fetch-dims?url=' + encodeURIComponent(u)).then(async r => (r.ok ? await r.json() : null)).catch(() => null),
+  ]);
+  const msg = [];
+  if (imgRes.status === 'fulfilled') {
     const rd = new FileReader();
-    rd.onload = () => {
-      pendingPhoto = rd.result;
-      $('photoPrev').src = pendingPhoto;
-      $('photoPrev').style.display = 'block';
-      say('이미지를 가져왔어요 — "+ 가구 추가"를 누르면 배치돼요.');
-    };
-    rd.readAsDataURL(blob);
-  } catch (e) {
-    say('가져오기에 실패했어요. mall 페이지에서 제품 이미지를 우클릭 → 이미지 주소 복사해서 여기에 다시 붙여넣거나, 파일을 업로드해요.', 9000);
+    rd.onload = () => { pendingPhoto = rd.result; $('photoPrev').src = pendingPhoto; $('photoPrev').style.display = 'block'; };
+    rd.readAsDataURL(imgRes.value);
+    msg.push('이미지');
   }
+  let dimsFilled = false;
+  if (dimRes.status === 'fulfilled' && dimRes.value && dimRes.value.ok) {
+    const dm = dimRes.value;
+    if (dm.w) $('fW').value = Math.round(dm.w);
+    if (dm.d) $('fD').value = Math.round(dm.d);
+    if (dm.h) $('fH').value = Math.round(dm.h);
+    if (dm.w || dm.d || dm.h) {
+      dimsFilled = true;
+      msg.push('사이즈 ' + [dm.w, dm.d, dm.h].filter(x => x).join('×') + 'cm');
+      if (!$('fName').value.trim() && dm.name) $('fName').value = dm.name;
+    }
+  }
+  if (!msg.length) { say('가져오기에 실패했어요. mall 페이지에서 제품 이미지를 우클릭 → 이미지 주소 복사해서 여기에 다시 붙여넣거나, 파일을 업로드해요.', 9000); return; }
+  const extra = dimsFilled ? '이름·사이즈 확인 후 "+ 가구 추가"를 눌러요.' : (imgRes.status === 'fulfilled' ? '이 사이트는 구조화 치수가 없어요 — 사이즈는 직접 넣어요.' : '');
+  say(msg.join('·') + ' 가져왔어요. ' + extra, 6000);
 });
 $('addFurn').addEventListener('click', () => {
   const name = $('fName').value.trim();
