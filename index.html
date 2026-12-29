@@ -155,6 +155,7 @@
       <button id="btnZoomIn" title="확대 (+ 키)">＋</button>
       <button id="btnZoomOut" title="축소 (- 키)">－</button>
       <button id="btnReset" title="뷰 초기화">⌂</button>
+      <button id="btnWallMode" title="벽 보기: 잘라보기 → 벽 세움 → 벽 낮춤">🧱 잘라보기</button>
     </div>
     <div id="aimInfo"></div>
   </div>
@@ -166,14 +167,31 @@
     <p class="desc">아이소메트릭 뷰에서 방·문·창문·빌트인·가구를 배치해요. 모든 요소는 색을 고를 수 있고, 가구는 cm 단위로 세밀하게 움직여. 참고 이미지는 좌측 패널에 띄울 수 있어.</p>
 
     <details open>
-      <summary>방</summary>
+      <summary>방 · 벽 그리기 (건축)</summary>
+      <div class="row3">
+        <button id="btnDraw">✏️ 벽 그리기</button>
+        <button id="btnErase">🧽 벽 지우기</button>
+        <button id="btnUndo">↶ 되돌리기</button>
+      </div>
+      <div class="row3">
+        <div><label>격자</label><select id="gridStep"><option value="5">5cm</option><option value="10" selected>10cm</option><option value="50">50cm</option></select></div>
+        <div><label>천장 높이 (cm)</label><input type="number" id="roomH" min="180" max="600" step="10"></div>
+      </div>
+      <div class="colorRow"><span>벽 색</span><input type="color" id="wallColor"><span>바닥 색</span><input type="color" id="floorColor"></div>
+      <div class="note" style="margin-top:6px">직사각형 방으로 새로 시작 (지금 벽을 모두 바꿈)</div>
       <div class="row3">
         <div><label>가로 (cm)</label><input type="number" id="roomW" min="100" max="3000" step="10"></div>
         <div><label>세로 (cm)</label><input type="number" id="roomD" min="100" max="3000" step="10"></div>
-        <div><label>높이 (cm)</label><input type="number" id="roomH" min="180" max="600" step="10"></div>
       </div>
-      <div class="colorRow"><span>벽 색</span><input type="color" id="wallColor"><span>바닥 색</span><input type="color" id="floorColor"></div>
-      <button class="primary" id="applyRoom">방 적용하기</button>
+      <button id="applyRoom">▭ 직사각형 방 만들기</button>
+      <div class="note" style="margin-top:8px">평면도 밑그림 — 네이버부동산 등의 평면도 이미지를 바닥에 깔고 따라 그려요</div>
+      <input type="file" id="planFile" accept="image/*" style="display:none">
+      <div class="row3">
+        <button id="planPick" onclick="document.getElementById('planFile').click()">🗺 이미지 불러오기</button>
+        <div><label>실제 가로 (cm)</label><input type="number" id="planW" value="1000" step="10"></div>
+        <div><label>투명도</label><input type="range" id="planOp" min="0.1" max="1" step="0.05" value="0.6"></div>
+      </div>
+      <button id="planClear">평면도 치우기</button>
     </details>
 
     <details open>
@@ -204,7 +222,7 @@
       <div class="editorBox" id="elemEd">
         <h3>선택한 요소 편집</h3>
         <div class="row3">
-          <div><label>벽</label><select id="edWall"><option value="0">북</option><option value="1">남</option><option value="2">동</option><option value="3">서</option></select></div>
+          <div><label>벽</label><select id="edWall"></select></div>
           <div><label>위치 (cm)</label><input type="number" id="edT" step="5"></div>
           <div><label>하단 높이</label><input type="number" id="edSill" step="5"></div>
         </div>
@@ -303,7 +321,7 @@ const LS_KEY = ['yuna', 'roomPlanner', 'v2'].join('-');
 const LIB_KEY = LS_KEY + '-lib';
 const COLORS = [0x8ecae6, 0x219ebc, 0xffb703, 0xfb8500, 0x2a9d8f, 0xe76f51, 0x9b5de5, 0xf15bb5];
 function defState() {
-  return { room: { w: 450, d: 550, h: 250, wallColor: '#e9e4da', floorColor: '#b98d5f' }, items: [], photos: {}, elements: [] };
+  return { room: { w: 450, d: 550, h: 250, wallColor: '#e9e4da', floorColor: '#b98d5f' }, items: [], photos: {}, elements: [], walls: null, plan: null };
 }
 let state = defState();
 try {
@@ -316,9 +334,31 @@ try {
       state.items = Array.isArray(s.items) ? s.items : [];
       state.photos = (s.photos && typeof s.photos === 'object') ? s.photos : {};
       state.elements = Array.isArray(s.elements) ? s.elements : [];
+      state.walls = Array.isArray(s.walls) ? s.walls : null;
+      state.plan = (s.plan && typeof s.plan === 'object') ? s.plan : null;
     }
   }
 } catch (e) {}
+// ===== v4 건축 모드: 방을 '벽 선분 목록'으로 저장 =====
+// 벽: { id, ax, az, bx, bz } (cm, 벽 두께 중심선). 요소(문·창문…)는 { wall: 벽id, t: a에서 떨어진 cm, side: ±1 }.
+// side=+1이면 a→b 방향의 왼쪽 면(직사각형 방에서는 방 안쪽)에 붙는다.
+const TWCM = 12; // 벽 두께 (cm)
+function rectWalls(w, d) {
+  const hw = w / 2 + TWCM / 2, hd = d / 2 + TWCM / 2;
+  return [
+    { id: 'wN', ax: -hw, az: -hd, bx: hw, bz: -hd },
+    { id: 'wE', ax: hw, az: -hd, bx: hw, bz: hd },
+    { id: 'wS', ax: hw, az: hd, bx: -hw, bz: hd },
+    { id: 'wW', ax: -hw, az: hd, bx: -hw, bz: -hd }
+  ];
+}
+if (!state.walls) { // v3 데이터(가로·세로 직사각형 방) → 벽 4개로 옮김. 예전 벽 번호 0~3 = 북·남·동·서
+  state.walls = rectWalls(state.room.w, state.room.d);
+  const map = ['wN', 'wS', 'wE', 'wW'];
+  state.elements.forEach(el => {
+    if (typeof el.wall === 'number' || /^[0-3]$/.test(String(el.wall))) { el.wall = map[el.wall | 0]; el.t = (el.t || 0) + TWCM / 2; el.side = 1; }
+  });
+}
 
 const $ = id => document.getElementById(id);
 let statusTimer = null;
@@ -375,23 +415,31 @@ function updateIsoCamera() {
   camera.lookAt(camTarget.x, 0, camTarget.z);
 }
 function clampCamTarget() {
-  const mx = state.room.w / 200 + 4, mz = state.room.d / 200 + 4;
-  camTarget.x = Math.max(-mx, Math.min(mx, camTarget.x));
-  camTarget.z = Math.max(-mz, Math.min(mz, camTarget.z));
+  const b = wallsBBox();
+  camTarget.x = Math.max(b.minX / 100 - 4, Math.min(b.maxX / 100 + 4, camTarget.x));
+  camTarget.z = Math.max(b.minZ / 100 - 4, Math.min(b.maxZ / 100 + 4, camTarget.z));
 }
 function fitZoom() {
-  isoZoom = Math.max(state.room.w, state.room.d) / 100 * 0.62 + 0.9;
+  const b = wallsBBox();
+  isoZoom = Math.max(b.maxX - b.minX, b.maxZ - b.minZ, 300) / 100 * 0.62 + 0.9;
+  camTarget.x = (b.minX + b.maxX) / 200; camTarget.z = (b.minZ + b.maxZ) / 200;
 }
 function zoomBy(f) {
   isoZoom = Math.max(0.8, Math.min(30, isoZoom * f));
 }
 
-// ================= 방 생성 (벽 4조각 —Near wall auto-hide) =================
-const TW = 0.12; // 벽 두께 (m)
+// ================= 방 생성 (v4: 벽 선분 → 벽·바닥·방 자동 인식) =================
+const TW = TWCM / 100; // 벽 두께 (m)
 let roomGroup = null;
-let wallGroups = [null, null, null, null];
-let floorMeshRef = null, wallMatRef = null;
-const WALL_NRM = [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0]]; // N S E W 바깥쪽 법선
+let wallGroups = {};   // 벽id → Group { userData: { full, stub, elems } }
+let wallVisible = {};  // 벽id → 잘라보기에서 보이는지
+let floorMeshRef = null, wallMatRef = null, floorMatRef = null;
+let roomsCache = [];
+let planMesh = null;        // 평면도 밑그림
+let buildMode = null;       // 건축 모드 { tool: 'draw'|'erase', start, ghost }
+const undoStack = [];       // 벽·요소 되돌리기
+let wallSeq = 0;
+let wallViewMode = 'cut'; // cut: 카메라 쪽 벽 낮춤 · up: 모두 세움 · down: 모두 낮춤
 function disposeGroup(g) {
   g.traverse(c => {
     if (c.geometry) c.geometry.dispose();
@@ -401,47 +449,120 @@ function disposeGroup(g) {
     }
   });
 }
+function wallById(id) { return state.walls.find(w => w.id === id) || null; }
+// 벽 기하: 길이 L(cm), 단위 방향 d, 왼쪽 법선 l (a→b 진행 방향 기준)
+function wallGeom(w) {
+  const vx = w.bx - w.ax, vz = w.bz - w.az, L = Math.hypot(vx, vz) || 1;
+  const dx = vx / L, dz = vz / L;
+  return { ax: w.ax, az: w.az, bx: w.bx, bz: w.bz, L, dx, dz, lx: -dz, lz: dx };
+}
+function wallsBBox() {
+  if (!state.walls.length) return { minX: -state.room.w / 2, maxX: state.room.w / 2, minZ: -state.room.d / 2, maxZ: state.room.d / 2 };
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  state.walls.forEach(w => {
+    minX = Math.min(minX, w.ax, w.bx); maxX = Math.max(maxX, w.ax, w.bx);
+    minZ = Math.min(minZ, w.az, w.bz); maxZ = Math.max(maxZ, w.az, w.bz);
+  });
+  return { minX, maxX, minZ, maxZ };
+}
+// 닫힌 영역(방) 찾기: 벽 끝점을 꼭짓점으로 하는 평면 그래프의 면(face)을 따라 돈다
+function detectRooms() {
+  const key = (x, z) => Math.round(x) + ',' + Math.round(z);
+  const nodes = {};
+  const node = (x, z) => { const k = key(x, z); return nodes[k] || (nodes[k] = { k, x: Math.round(x), z: Math.round(z), out: [] }); };
+  state.walls.forEach(w => {
+    const a = node(w.ax, w.az), b = node(w.bx, w.bz);
+    if (a === b) return;
+    a.out.push({ from: a, to: b, used: false }); b.out.push({ from: b, to: a, used: false });
+  });
+  Object.values(nodes).forEach(n => n.out.sort((p, q) => Math.atan2(p.to.z - n.z, p.to.x - n.x) - Math.atan2(q.to.z - n.z, q.to.x - n.x)));
+  const rooms = [];
+  Object.values(nodes).forEach(n => n.out.forEach(start => {
+    if (start.used) return;
+    const poly = []; let e = start, guard = 0;
+    while (e && !e.used && guard++ < 2000) {
+      e.used = true; poly.push({ x: e.from.x, z: e.from.z });
+      const v = e.to, i = v.out.findIndex(o => o.to === e.from);
+      e = v.out[(i - 1 + v.out.length) % v.out.length];
+    }
+    if (poly.length < 3) return;
+    let a2 = 0; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; a2 += p.x * q.z - q.x * p.z; }
+    if (a2 / 2 > 2000) rooms.push({ poly, area: a2 / 2 }); // 양의 넓이 = 안쪽 면 (0.2㎡ 미만은 무시)
+  }));
+  return rooms;
+}
 function buildRoom() {
   if (roomGroup) { scene.remove(roomGroup); disposeGroup(roomGroup); }
   roomGroup = new THREE.Group();
-  wallGroups = [null, null, null, null];
-  const W = state.room.w / 100, D = state.room.d / 100, H = state.room.h / 100;
+  wallGroups = {}; wallVisible = {};
+  const H = state.room.h / 100;
+  const b = wallsBBox();
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshLambertMaterial({ color: new THREE.Color(state.room.floorColor) }));
-  floorMeshRef = floor;
-  floor.rotation.x = -Math.PI / 2;
-  roomGroup.add(floor);
+  floorMatRef = new THREE.MeshLambertMaterial({ color: new THREE.Color(state.room.floorColor), side: THREE.DoubleSide });
+  floorMeshRef = { material: floorMatRef };
+  roomsCache = detectRooms();
+  roomsCache.forEach(r => {
+    const shape = new THREE.Shape(r.poly.map(p => new THREE.Vector2(p.x / 100, -p.z / 100)));
+    const fm = new THREE.Mesh(new THREE.ShapeGeometry(shape), floorMatRef);
+    fm.rotation.x = -Math.PI / 2;
+    roomGroup.add(fm);
+    // 방 라벨: 넓이(벽 두께 절반만큼 안쪽 기준 근사)
+    let per = 0, cx = 0, cz = 0;
+    r.poly.forEach((p, i) => { const q = r.poly[(i + 1) % r.poly.length]; per += Math.hypot(q.x - p.x, q.z - p.z); cx += p.x; cz += p.z; });
+    const m2 = Math.max(0, (r.area - per * TWCM / 2) / 10000);
+    const lab = makeLabelSprite(`${m2.toFixed(1)}㎡ · ${(m2 / 3.3058).toFixed(1)}평`);
+    lab.position.set(cx / r.poly.length / 100, 0.05, cz / r.poly.length / 100);
+    lab.scale.multiplyScalar(1.5);
+    roomGroup.add(lab);
+  });
 
-  const gsize = Math.ceil(Math.max(W, D) * 2) / 2;
+  const gsize = Math.ceil(Math.max(b.maxX - b.minX, b.maxZ - b.minZ, 400) / 100 * 2 + 4) / 2 * 2;
   const grid = new THREE.GridHelper(gsize, Math.round(gsize / 0.5), 0x777777, 0x888888);
   grid.material.transparent = true;
   grid.material.opacity = 0.18;
-  grid.position.y = 0.005;
+  grid.position.set(Math.round((b.minX + b.maxX) / 200), 0.005, Math.round((b.minZ + b.maxZ) / 200));
   roomGroup.add(grid);
 
   const wallMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(state.room.wallColor) });
   wallMatRef = wallMat;
-  // N(0) S(1): x축 벽 / E(2) W(3): z축 벽
-  const mk = (geo, x, y, z) => { const m = new THREE.Mesh(geo, wallMat); m.position.set(x, y, z); return m; };
-  const gN = new THREE.Group(), gS = new THREE.Group(), gE = new THREE.Group(), gW = new THREE.Group();
-  gN.add(mk(new THREE.BoxGeometry(W + TW * 2, H, TW), 0, H / 2, -D / 2 - TW / 2));
-  gS.add(mk(new THREE.BoxGeometry(W + TW * 2, H, TW), 0, H / 2, D / 2 + TW / 2));
-  gE.add(mk(new THREE.BoxGeometry(TW, H, D), W / 2 + TW / 2, H / 2, 0));
-  gW.add(mk(new THREE.BoxGeometry(TW, H, D), -W / 2 - TW / 2, H / 2, 0));
-  wallGroups = [gN, gS, gE, gW];
-  wallGroups.forEach(g => roomGroup.add(g));
+  state.walls.forEach(w => {
+    const g = wallGeom(w), L = g.L / 100 + TW; // 끝을 벽 두께 절반씩 늘려 모서리를 메움
+    const wg = new THREE.Group();
+    const mk = h => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(L, h, TW), wallMat);
+      m.position.set((w.ax + w.bx) / 200, h / 2, (w.az + w.bz) / 200);
+      m.rotation.y = -Math.atan2(g.dz, g.dx);
+      m.userData.wallId = w.id;
+      return m;
+    };
+    const full = mk(H), stub = mk(0.1);
+    stub.visible = false;
+    const elems = new THREE.Group();
+    wg.add(full); wg.add(stub); wg.add(elems);
+    wg.userData = { full, stub, elems, wallId: w.id };
+    wallGroups[w.id] = wg;
+    roomGroup.add(wg);
+  });
   scene.add(roomGroup);
+  buildPlanMesh();
   rebuildElements();
 }
 function updateWallVisibility() {
-  const cd = camera.position.clone().sub(new THREE.Vector3(camTarget.x, 0, camTarget.z)).normalize();
-  for (let i = 0; i < 4; i++) {
-    if (!wallGroups[i]) continue;
-    const n = WALL_NRM[i];
-    wallGroups[i].visible = (n[0] * cd.x + n[1] * cd.y + n[2] * cd.z) < 0.05;
-  }
+  const cdx = Math.sin(isoYaw), cdz = Math.cos(isoYaw); // 바닥에서 카메라 쪽 방향
+  const b = wallsBBox(), cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+  state.walls.forEach(w => {
+    const wg = wallGroups[w.id]; if (!wg) return;
+    let show = wallViewMode === 'up';
+    if (wallViewMode === 'cut') {
+      const g = wallGeom(w), mx = (w.ax + w.bx) / 2 - cx, mz = (w.az + w.bz) / 2 - cz;
+      const front = mx * cdx + mz * cdz > 30;               // 중심보다 카메라 쪽에 있고
+      const facing = Math.abs(g.lx * cdx + g.lz * cdz) > 0.3; // 카메라를 마주 보는 벽이면 낮춤
+      show = !(front && facing);
+    }
+    wallVisible[w.id] = show;
+    wg.userData.full.visible = show; wg.userData.stub.visible = !show; wg.userData.elems.visible = show;
+  });
 }
-
 // ================= 구조 요소 (문·창문·통창·빌트인) =================
 const EL_DEFAULTS = {
   door: { w: 100, h: 220, sill: 0 },
@@ -451,38 +572,36 @@ const EL_DEFAULTS = {
   outlet: { w: 11, h: 11, sill: 30 },
   switch: { w: 9, h: 9, sill: 120 }
 };
-function elemPlacement(el) {
-  const halfW = state.room.w / 2, halfD = state.room.d / 2;
-  let x = 0, z = 0, nx = 0, nz = 0;
-  if (el.wall === 0) { x = -halfW + el.t; z = -halfD; nz = 1; }
-  else if (el.wall === 1) { x = halfW - el.t; z = halfD; nz = -1; }
-  else if (el.wall === 2) { z = -halfD + el.t; x = halfW; nx = -1; }
-  else { z = halfD - el.t; x = -halfW; nx = 1; }
-  return { x: x / 100, z: z / 100, nx, nz };
-}
-function elemWallLen(el) { return (el.wall === 2 || el.wall === 3) ? state.room.d : state.room.w; }
+function elemWallLen(el) { const w = wallById(el.wall); return w ? wallGeom(w).L : 0; }
 function clampElemT(el) {
-  const len = elemWallLen(el);
-  const lo = el.w / 2 + 5, hi = len - el.w / 2 - 5;
-  el.t = Math.round(Math.max(lo, Math.min(hi, el.t)));
+  const len = elemWallLen(el), m = TWCM / 2 + 5;
+  const lo = el.w / 2 + m, hi = len - el.w / 2 - m;
+  el.t = Math.round(hi < lo ? len / 2 : Math.max(lo, Math.min(hi, el.t)));
+}
+// 요소의 놓일 자리: 벽 면 위 한 점(m)과 방향. 로컬 좌표계 x=벽을 따라, z=벽 면에서 방 쪽(법선)
+function elemFrame(el) {
+  const w = wallById(el.wall);
+  if (!w) return null;
+  const g = wallGeom(w), side = el.side === -1 ? -1 : 1;
+  const nx = g.lx * side, nz = g.lz * side;
+  const px = g.ax + g.dx * el.t + nx * TWCM / 2, pz = g.az + g.dz * el.t + nz * TWCM / 2;
+  return { x: px / 100, z: pz / 100, rot: Math.atan2(nx, nz) };
 }
 function buildElemMesh(el) {
   const g = new THREE.Group();
   const Wm = el.w / 100, Hm = el.h / 100;
   const col = new THREE.Color(el.color || '#8a5a33');
-  const p = elemPlacement(el);
+  const p = { x: 0, z: 0, nx: 0, nz: 1 }; // 로컬 좌표(아래에서 그룹을 벽 면 위치·방향으로 옮김)
   let mesh;
   if (el.type === 'builtIn') {
     const dp = (el.depth || 60) / 100;
     // 벽 안에 박는 빌트인: 몸체는 벽 표면 뒤(밖)로, 앞면만 벽에 붙임
-    const geo = new THREE.BoxGeometry(
-      el.wall === 2 || el.wall === 3 ? dp : Wm, Hm, el.wall === 2 || el.wall === 3 ? Wm : dp);
+    const geo = new THREE.BoxGeometry(Wm, Hm, dp);
     mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: col }));
     mesh.position.set(p.x - p.nx * (dp / 2 - 0.005), (el.sill || 0) / 100 + Hm / 2, p.z - p.nz * (dp / 2 - 0.005));
     // 문: 여닫이(swing)/미닫이(sliding) 선택 + 열림 상태 — 로컬 공간 그룹(+z=방 안)으로 벽 무관 계산
     const dg = new THREE.Group();
     dg.position.set(p.x + p.nx * 0.012, (el.sill || 0) / 100, p.z + p.nz * 0.012);
-    dg.rotation.y = [0, Math.PI, -Math.PI / 2, Math.PI / 2][el.wall | 0] || 0;
     const pw = Math.max(0.1, Wm - 0.06), ph = Math.max(0.1, Hm - 0.06);
     const panelMat = new THREE.MeshLambertMaterial({ color: col.clone().lerp(new THREE.Color('#ffffff'), 0.14) });
     const handleMat = new THREE.MeshLambertMaterial({ color: 0x3a3d42 });
@@ -516,18 +635,18 @@ function buildElemMesh(el) {
     g.add(dg);
   } else if (el.type === 'window' || el.type === 'glassDoor') {
     const th = 0.045;
-    const geo = el.wall === 2 || el.wall === 3 ? new THREE.BoxGeometry(th, Hm, Wm) : new THREE.BoxGeometry(Wm, Hm, th);
+    const geo = new THREE.BoxGeometry(Wm, Hm, th);
     mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: col, transparent: true, opacity: el.type === 'glassDoor' ? 0.38 : 0.6 }));
     mesh.position.set(p.x + p.nx * 0.035, (el.sill || 0) / 100 + Hm / 2, p.z + p.nz * 0.035);
   } else if (el.type === 'outlet' || el.type === 'switch') {
     // 콘센트·스위치: 벽에 붙는 얇은 플레이트
     const th = 0.03;
-    const geo = el.wall === 2 || el.wall === 3 ? new THREE.BoxGeometry(th, Hm, Wm) : new THREE.BoxGeometry(Wm, Hm, th);
+    const geo = new THREE.BoxGeometry(Wm, Hm, th);
     mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: col }));
     mesh.position.set(p.x + p.nx * 0.02, (el.sill || 0) / 100 + Hm / 2, p.z + p.nz * 0.02);
   } else { // door
     const th = 0.06;
-    const geo = el.wall === 2 || el.wall === 3 ? new THREE.BoxGeometry(th, Hm, Wm) : new THREE.BoxGeometry(Wm, Hm, th);
+    const geo = new THREE.BoxGeometry(Wm, Hm, th);
     mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: col }));
     mesh.position.set(p.x + p.nx * 0.04, (el.sill || 0) / 100 + Hm / 2, p.z + p.nz * 0.04);
   }
@@ -537,16 +656,19 @@ function buildElemMesh(el) {
   // 모든 하위 메쉬(빌트인 문판·손잡이 포함)에 id 스탬프 — 클릭 픽 대상
   g.traverse(c => { if (c.isMesh) c.userData.elementId = el.id; });
   g.userData.elementId = el.id;
+  const f = elemFrame(el);
+  if (f) { g.position.set(f.x, 0, f.z); g.rotation.y = f.rot; }
   return g;
 }
 const elemGroups = {}; // id -> Group (wall group 안에 붙음)
 function rebuildElements() {
   for (const id in elemGroups) { const g = elemGroups[id]; if (g.parent) g.parent.remove(g); disposeGroup(g); delete elemGroups[id]; }
   state.elements.forEach(el => {
+    if (!wallById(el.wall)) return;
     clampElemT(el);
     const g = buildElemMesh(el);
-    const wi = Math.max(0, Math.min(3, el.wall | 0));
-    (wallGroups[wi] || roomGroup).add(g);
+    const wg = wallGroups[el.wall];
+    (wg ? wg.userData.elems : roomGroup).add(g);
     elemGroups[el.id] = g;
   });
 }
@@ -554,35 +676,30 @@ function rebuildElements() {
 let placeMode = null; // { draft, ghost, valid, isNew, origId }
 function collectWallMeshes() {
   const arr = [];
-  wallGroups.forEach((g, wi) => {
-    if (!g || !g.visible) return;
-    g.traverse(c => { if (c.isMesh && !c.userData.elementId) { c.userData._wi = wi; arr.push(c); } });
-  });
+  for (const id in wallGroups) { const m = wallGroups[id].userData.full; if (m && m.visible) arr.push(m); }
   return arr;
 }
 function wallHitInfo(ndc) {
   raycaster.setFromCamera(ndc, camera);
   const hits = raycaster.intersectObjects(collectWallMeshes(), false);
   if (!hits.length) return null;
-  const wi = hits[0].object.userData._wi;
-  if (wi == null) return null;
-  const W = state.room.w, D = state.room.d;
-  const xcm = hits[0].point.x * 100, zcm = hits[0].point.z * 100;
-  let t;
-  if (wi === 0) t = xcm + W / 2;        // 북벽: x = -halfW + t
-  else if (wi === 1) t = W / 2 - xcm;   // 남벽: x = halfW - t
-  else if (wi === 2) t = zcm + D / 2;   // 동벽: z = -halfD + t
-  else t = D / 2 - zcm;                 // 서벽: z = halfD - t
-  return { wall: wi, t: Math.round(t) };
+  const w = wallById(hits[0].object.userData.wallId);
+  if (!w) return null;
+  const g = wallGeom(w), px = hits[0].point.x * 100 - g.ax, pz = hits[0].point.z * 100 - g.az;
+  const t = Math.max(0, Math.min(g.L, px * g.dx + pz * g.dz));
+  const side = (px * g.lx + pz * g.lz) >= 0 ? 1 : -1;
+  return { wall: w.id, t: Math.round(t), side };
 }
 function elemValidFor(draft, excludeId) {
-  const len = (draft.wall === 0 || draft.wall === 1) ? state.room.w : state.room.d;
-  if (draft.t - draft.w / 2 < 5 || draft.t + draft.w / 2 > len - 5) return false;
+  const w = wallById(draft.wall);
+  if (!w) return false;
+  const len = wallGeom(w).L, m = TWCM / 2 + 5;
+  if (draft.t - draft.w / 2 < m || draft.t + draft.w / 2 > len - m) return false;
   if ((draft.sill || 0) + draft.h > state.room.h) return false;
   // 콘센트·스위치는 다른 요소 앞(같은 벽)에 있어도 설치 가능 — 겹침 검사 제외
   if (draft.type === 'outlet' || draft.type === 'switch') return true;
   for (const el of state.elements) {
-    if (el.id === excludeId || (el.wall | 0) !== draft.wall) continue;
+    if (el.id === excludeId || el.wall !== draft.wall || el.type === 'outlet' || el.type === 'switch') continue;
     if (Math.abs(el.t - draft.t) < (el.w + draft.w) / 2 + 5) return false; // 같은 벽 겹침 방지(5cm 간격)
   }
   return true;
@@ -609,6 +726,7 @@ function updatePlaceFromEvent(e) {
   if (!hit) { if (placeMode.ghost) placeMode.ghost.visible = false; placeMode.valid = false; return; }
   placeMode.draft.wall = hit.wall;
   placeMode.draft.t = hit.t;
+  placeMode.draft.side = hit.side;
   if (placeMode.ghost) { scene.remove(placeMode.ghost); disposeGroup(placeMode.ghost); }
   const g = makeGhost(placeMode.draft);
   placeMode.valid = elemValidFor(placeMode.draft, placeMode.origId);
@@ -635,16 +753,17 @@ function commitPlace() {
   const d = placeMode.draft;
   if (placeMode.isNew) {
     const el = Object.assign({}, d, { id: nextId('e') });
+    pushUndo();
     state.elements.push(el);
     rebuildElements(); renderElemList(); selectElem(el.id); save();
     say(`${EL_NAMES[el.type] || '요소'}를 배치했어요 — 아래 편집기로 다듬어요.`);
   } else {
     const el = state.elements.find(x => x.id === placeMode.origId);
-    if (el) { el.wall = d.wall; el.t = d.t; rebuildElements(); renderElemList(); save(); say('요소를 옮겼어요.'); }
+    if (el) { pushUndo(); el.wall = d.wall; el.t = d.t; el.side = d.side; rebuildElements(); renderElemList(); save(); say('요소를 옮겼어요.'); }
   }
   exitPlaceMode();
 }
-$('cancelPlace').addEventListener('click', () => { exitPlaceMode(); say('배치를 취소했어요.'); });
+$('cancelPlace').addEventListener('click', () => { if (buildMode) { endBuild(); return; } exitPlaceMode(); say('배치를 취소했어요.'); });
 
 // ================= 가구 mesh =================
 function makeLabelSprite(text) {
@@ -702,15 +821,14 @@ function addItemMesh(item) { const g = buildItemMesh(item); scene.add(g); itemGr
 function removeItemMesh(id) { const g = itemGroups[id]; if (g) { scene.remove(g); disposeGroup(g); delete itemGroups[id]; } }
 
 // ================= 경계/clamp (cm) =================
-function roomHalf() { return { hx: state.room.w / 2 - 2, hz: state.room.d / 2 - 2 }; }
 function cornersFit(x, z, rotDeg, w, d) {
-  const { hx, hz } = roomHalf();
+  const b = wallsBBox(), m = TWCM / 2 + 2;
   const hw = w / 2, hd = d / 2;
   const t = rotDeg * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
   for (const [lx, lz] of [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]]) {
     const wx = x + lx * c + lz * s;
     const wz = z - lx * s + lz * c;
-    if (Math.abs(wx) > hx || Math.abs(wz) > hz) return false;
+    if (wx < b.minX + m || wx > b.maxX - m || wz < b.minZ + m || wz > b.maxZ - m) return false;
   }
   return true;
 }
@@ -718,9 +836,10 @@ function pullToCenter(item) {
   let x = item.x, z = item.z;
   const rot = item.rot || 0;
   if (cornersFit(x, z, rot, item.w, item.d)) return;
+  const b = wallsBBox(), cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
   for (let i = 0; i < 400; i++) {
-    if (Math.abs(x) < 2 && Math.abs(z) < 2) break;
-    const nx = x * 0.94, nz = z * 0.94;
+    if (Math.abs(x - cx) < 2 && Math.abs(z - cz) < 2) break;
+    const nx = cx + (x - cx) * 0.94, nz = cz + (z - cz) * 0.94;
     if (cornersFit(nx, nz, rot, item.w, item.d)) { x = nx; z = nz; }
     else { x = nx; z = nz; }
   }
@@ -797,8 +916,7 @@ function collectPickMeshes() {
   const meshes = [];
   for (const id in itemGroups) itemGroups[id].traverse(c => { if (c.isMesh && c.userData.itemId) meshes.push(c); });
   state.elements.forEach(el => {
-    const wi = el.wall | 0;
-    if (wallGroups[wi] && !wallGroups[wi].visible) return; // 숨은 벽의 요소는.pick 제외
+    if (wallVisible[el.wall] === false) return; // 낮춘 벽의 요소는 선택 제외
     const g = elemGroups[el.id];
     if (g) g.traverse(c => { if (c.isMesh && c.userData.elementId) meshes.push(c); });
   });
@@ -864,6 +982,7 @@ renderer.domElement.addEventListener('pointerdown', e => {
   if (e.button === 2 || (e.button === 0 && e.shiftKey)) { rotateDrag = { lx: e.clientX, ly: e.clientY }; return; }
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (placeMode) { updatePlaceFromEvent(e); return; } // 배치 모드: 만나는 지점에 미리보기
+  if (buildMode) { downInfo = { x: e.clientX, y: e.clientY, pick: null }; return; } // 건축 모드: 탭=점 찍기, 드래그=패닝
   const pick = pickAt(ndcFromEvent(e));
   downInfo = { x: e.clientX, y: e.clientY, pick };
   if (pick && pick.kind === 'item') {
@@ -893,6 +1012,7 @@ renderer.domElement.addEventListener('pointermove', e => {
     return;
   }
   if (placeMode) { updatePlaceFromEvent(e); return; }
+  if (buildMode && !panState) buildMove(e);
   if (elemDragPending && !dragState) {
     const dx = e.clientX - elemDragPending.sx, dy = e.clientY - elemDragPending.sy;
     if (dx * dx + dy * dy > 36) { // 6px 넘으면 요소 이동 시작
@@ -962,6 +1082,12 @@ renderer.domElement.addEventListener('pointerup', e => {
   }
   const wasPanning = !!panState;
   panState = null;
+  if (buildMode) {
+    const far = downInfo && (Math.abs(e.clientX - downInfo.x) > 6 || Math.abs(e.clientY - downInfo.y) > 6);
+    if (!wasGesture && !wasPanning && !wasRotate && downInfo && !far) buildTap(e);
+    downInfo = null; renderer.domElement.style.cursor = 'crosshair';
+    return;
+  }
   renderer.domElement.style.cursor = 'default';
   const movedFar = downInfo && (Math.abs(e.clientX - downInfo.x) > 4 || Math.abs(e.clientY - downInfo.y) > 4);
   if (wasPanning || wasRotate) { dragState = null; downInfo = null; elemDragPending = null; return; } // 패닝/회전 뗌은 선택 해제 안 함
@@ -987,7 +1113,13 @@ addEventListener('keydown', e => {
   const tag = (e.target && e.target.tagName) || '';
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   keys[e.key.toLowerCase()] = true;
-  if (e.key === 'Escape') { if (placeMode) { exitPlaceMode(); say('배치를 취소했어요.'); } return; }
+  if (e.key === 'Escape') {
+    if (placeMode) { exitPlaceMode(); say('배치를 취소했어요.'); }
+    else if (buildMode && buildMode.start) { buildMode.start = null; clearBuildGhost(); say('벽 잇기를 끊었어요.'); }
+    else if (buildMode) endBuild();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { undo(); e.preventDefault(); return; }
   if (e.key === '[') { isoYaw -= Math.PI / 4; return; }
   if (e.key === ']') { isoYaw += Math.PI / 4; return; }
   if (e.key === '+' || e.key === '=') { zoomBy(0.85); return; }
@@ -1082,13 +1214,20 @@ function applyColors() {
 $('wallColor').addEventListener('input', e => { state.room.wallColor = e.target.value; applyColors(); });
 $('floorColor').addEventListener('input', e => { state.room.floorColor = e.target.value; applyColors(); });
 $('wallColor').addEventListener('change', save);
+$('roomH').addEventListener('change', () => { const h = parseFloat($('roomH').value); if (h >= 180 && h <= 600) { state.room.h = Math.round(h); buildRoom(); save(); } });
 $('floorColor').addEventListener('change', save);
 $('applyRoom').addEventListener('click', () => {
   const w = parseFloat($('roomW').value), d = parseFloat($('roomD').value), h = parseFloat($('roomH').value);
   if (!(w >= 100 && w <= 3000 && d >= 100 && d <= 3000 && h >= 180 && h <= 600)) {
     say('방은 가로·세로 100~3000cm, 높이는 180~600cm 범위예요.', 5000); return;
   }
+  const isRect = state.walls.length === 4 && state.walls.every(x => /^w[NESW]$/.test(x.id));
+  const lost = state.elements.filter(el => !/^w[NESW]$/.test(el.wall)).length;
+  if (!isRect && !confirm(`지금 그린 벽 ${state.walls.length}개를 지우고 ${Math.round(w)}×${Math.round(d)} 직사각형 방으로 바꿀까요?` + (lost ? ` (벽에 붙은 요소 ${lost}개도 지워져요)` : ''))) return;
+  pushUndo();
   state.room.w = Math.round(w); state.room.d = Math.round(d); state.room.h = Math.round(h);
+  state.walls = rectWalls(state.room.w, state.room.d);
+  state.elements = state.elements.filter(el => /^w[NESW]$/.test(el.wall));
   buildRoom();
   state.items.forEach(it => {
     pullToCenter(it);
@@ -1096,12 +1235,17 @@ $('applyRoom').addEventListener('click', () => {
     if (g) g.position.set(it.x / 100, 0, it.z / 100);
   });
   fitZoom(); resize(); save(); renderFurnList();
-  say(`방 ${state.room.w}×${state.room.d}cm 적용했어요.`);
+  say(`${state.room.w}×${state.room.d}cm 직사각형 방을 만들었어요.`);
 });
 
 // ================= 구조 요소 UI =================
 const EL_NAMES = { door: '문', window: '창문', glassDoor: '통창', builtIn: '빌트인', outlet: '콘센트', switch: '전등 스위치' };
-const WALL_NAMES = ['북(뒤)', '남(앞)', '동(오른쪽)', '서(왼쪽)'];
+const RECT_NAMES = { wN: '북(뒤)', wS: '남(앞)', wE: '동(오른쪽)', wW: '서(왼쪽)' };
+function wallLabel(id) {
+  const i = state.walls.findIndex(w => w.id === id);
+  if (i < 0) return '(벽 없음)';
+  return (RECT_NAMES[id] || `벽 ${i + 1}`) + ` ${Math.round(wallGeom(state.walls[i]).L)}cm`;
+}
 function fillElemDefaults(type) {
   const dft = EL_DEFAULTS[type] || EL_DEFAULTS.door;
   $('elW').value = dft.w; $('elH').value = dft.h; $('elSill').value = dft.sill;
@@ -1135,7 +1279,7 @@ function renderElemList() {
     row.className = 'itemRow' + (selElemId === el.id ? ' sel' : '');
     row.innerHTML = `<div class="swatch" style="background:${esc(el.color || '#8a5a33')}"></div>
       <div class="meta"><div class="nm">${EL_NAMES[el.type] || el.type}${el.type === 'builtIn' ? ` · ${el.doorStyle === 'sliding' ? '미닫이' : '여닫이'}${el.open ? ' · 열림' : ''}` : ''}</div>
-      <div class="sz">${WALL_NAMES[el.wall]} · ${el.t}cm 지점 · ${el.w}×${el.h}cm</div></div>
+      <div class="sz">${wallLabel(el.wall)} · ${el.t}cm 지점 · ${el.w}×${el.h}cm</div></div>
       <button class="danger" data-del="${el.id}" title="삭제">✕</button>`;
     row.addEventListener('click', ev => {
       if (ev.target.dataset && ev.target.dataset.del) return;
@@ -1153,6 +1297,7 @@ function deleteElement(id) {
 function openElemEditor(id) {
   const el = state.elements.find(e => e.id === id);
   if (!el) return;
+  $('edWall').innerHTML = state.walls.map(w => `<option value="${w.id}">${esc(wallLabel(w.id))}</option>`).join('');
   $('edWall').value = el.wall;
   $('edT').value = el.t;
   $('edSill').value = el.sill || 0;
@@ -1171,7 +1316,7 @@ function openElemEditor(id) {
 function onElemFieldChange() {
   const el = state.elements.find(e => e.id === selElemId);
   if (!el) return;
-  el.wall = Math.max(0, Math.min(3, parseInt($('edWall').value, 10) || 0));
+  if (wallById($('edWall').value)) el.wall = $('edWall').value;
   el.t = parseFloat($('edT').value) || el.t;
   const edMin = (el.type === 'outlet' || el.type === 'switch') ? 4 : 20;
   el.w = Math.max(edMin, Math.min(1000, parseFloat($('edW').value) || el.w));
@@ -1215,14 +1360,21 @@ function renderRoomPresets() {
 }
 $('rpSave').addEventListener('click', () => {
   const name = ($('rpName').value || '').trim() || `방 ${roomPresets.length + 1}`;
-  roomPresets.push({ id: nextId('rp'), name, room: Object.assign({}, state.room), elements: JSON.parse(JSON.stringify(state.elements)) });
+  roomPresets.push({ id: nextId('rp'), name, room: Object.assign({}, state.room), walls: JSON.parse(JSON.stringify(state.walls)), elements: JSON.parse(JSON.stringify(state.elements)) });
   if (roomLibSave(roomPresets)) { $('rpName').value = ''; renderRoomPresets(); say(`'${name}' 방 프리셋에 저장했어요.`); }
 });
 function loadRoomPreset(pid) {
   const p = roomPresets.find(x => x.id === pid);
   if (!p) return;
   state.room = Object.assign(defState().room, p.room || {});
+  pushUndo();
   state.elements = JSON.parse(JSON.stringify(p.elements || []));
+  if (Array.isArray(p.walls)) state.walls = JSON.parse(JSON.stringify(p.walls));
+  else { // v3 프리셋: 직사각형 + 벽 번호
+    state.walls = rectWalls(state.room.w, state.room.d);
+    const map = ['wN', 'wS', 'wE', 'wW'];
+    state.elements.forEach(el => { if (typeof el.wall === 'number') { el.wall = map[el.wall]; el.t += TWCM / 2; el.side = 1; } });
+  }
   deselectAll();
   buildRoom(); fitZoom(); resize(); fillRoomForm(); renderElemList(); save();
   say(`'${p.name}' 방을 불러왔어요.`);
@@ -1234,7 +1386,8 @@ let pendingPhoto = null;
 let spawnSeq = 0;
 function spawnPos() {
   const n = spawnSeq++;
-  return { x: ((n % 5) - 2) * 45, z: (Math.floor(n / 5) % 3 - 1) * 45 };
+  const b = wallsBBox();
+  return { x: (b.minX + b.maxX) / 2 + ((n % 5) - 2) * 45, z: (b.minZ + b.maxZ) / 2 + (Math.floor(n / 5) % 3 - 1) * 45 };
 }
 function addFurniture(name, w, d, h, photo, color) {
   const p = spawnPos();
@@ -1467,6 +1620,203 @@ fillRoomForm();
 fillElemDefaults($('elType').value);
 fitZoom(); resize(); renderElemList(); renderFurnList(); renderLib();
 say('환영해요 — 방 크기를 넣고 가구·문·창문을 배치해요.', 5000);
+// ================= 건축 모드: 벽 그리기·지우기·되돌리기·평면도 밑그림 =================
+function pushUndo() {
+  undoStack.push(JSON.stringify({ walls: state.walls, elements: state.elements }));
+  if (undoStack.length > 40) undoStack.shift();
+}
+function undo() {
+  const s = undoStack.pop();
+  if (!s) { say('되돌릴 게 없어요.'); return; }
+  const o = JSON.parse(s);
+  state.walls = o.walls; state.elements = o.elements;
+  deselectAll(); buildRoom(); renderElemList(); save(); say('되돌렸어요.');
+}
+function newWallId() { return 'w' + Date.now().toString(36) + (wallSeq++).toString(36); }
+// 점 p가 선분 w 위(끝점 제외)에 있으면 a에서의 거리(cm), 아니면 null
+function onWallAt(w, x, z, tol) {
+  const g = wallGeom(w), px = x - g.ax, pz = z - g.az;
+  const t = px * g.dx + pz * g.dz, off = Math.abs(px * g.lx + pz * g.lz);
+  return (off <= tol && t > tol && t < g.L - tol) ? t : null;
+}
+// 벽 w를 t(cm) 지점에서 둘로 나눔 — 붙어 있던 문·창문도 맞는 쪽으로 옮김
+function splitWall(w, t) {
+  const g = wallGeom(w);
+  const mx = Math.round(g.ax + g.dx * t), mz = Math.round(g.az + g.dz * t);
+  const w1 = { id: newWallId(), ax: w.ax, az: w.az, bx: mx, bz: mz };
+  const w2 = { id: newWallId(), ax: mx, az: mz, bx: w.bx, bz: w.bz };
+  state.walls = state.walls.filter(x => x !== w).concat([w1, w2]);
+  state.elements.forEach(el => {
+    if (el.wall !== w.id) return;
+    if (el.t < t) el.wall = w1.id; else { el.wall = w2.id; el.t -= t; }
+  });
+  return { x: mx, z: mz };
+}
+function segIntersect(p, q, w) { // 선분 pq와 벽 w의 교차점(양쪽 내부일 때만)
+  const r = { x: q.x - p.x, z: q.z - p.z }, s2 = { x: w.bx - w.ax, z: w.bz - w.az };
+  const den = r.x * s2.z - r.z * s2.x;
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((w.ax - p.x) * s2.z - (w.az - p.z) * s2.x) / den;
+  const u = ((w.ax - p.x) * r.z - (w.az - p.z) * r.x) / den;
+  const Lp = Math.hypot(r.x, r.z), Lw = Math.hypot(s2.x, s2.z);
+  if (t * Lp <= 1 || (1 - t) * Lp <= 1 || u * Lw <= 1 || (1 - u) * Lw <= 1) return null;
+  return { x: p.x + r.x * t, z: p.z + r.z * t, u: u * Lw };
+}
+// 새 벽 추가: 기존 벽과 만나는 곳(T자·十자)은 양쪽을 나눠서 방 인식이 되게 함
+function addWall(p, q) {
+  const cuts = [p, q];
+  state.walls.slice().forEach(w => {
+    [p, q].forEach(e => { const t = onWallAt(w, e.x, e.z, 2); if (t != null) splitWall(w, t); });
+  });
+  state.walls.slice().forEach(w => {
+    const hit = segIntersect(p, q, w);
+    if (hit) cuts.push(splitWall(w, hit.u));
+  });
+  state.walls.forEach(w => [[w.ax, w.az], [w.bx, w.bz]].forEach(([x, z]) => {
+    const g = { ax: p.x, az: p.z, bx: q.x, bz: q.z };
+    if (onWallAt(g, x, z, 2) != null) cuts.push({ x, z });
+  }));
+  const L = Math.hypot(q.x - p.x, q.z - p.z);
+  const pts = cuts.map(c => ({ x: Math.round(c.x), z: Math.round(c.z), t: ((c.x - p.x) * (q.x - p.x) + (c.z - p.z) * (q.z - p.z)) / L }))
+    .sort((a, b) => a.t - b.t).filter((c, i, arr) => i === 0 || c.t - arr[i - 1].t > 1);
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const dup = state.walls.some(w => (Math.hypot(w.ax - a.x, w.az - a.z) < 2 && Math.hypot(w.bx - b.x, w.bz - b.z) < 2) ||
+                                      (Math.hypot(w.ax - b.x, w.az - b.z) < 2 && Math.hypot(w.bx - a.x, w.bz - a.z) < 2));
+    if (!dup) state.walls.push({ id: newWallId(), ax: a.x, az: a.z, bx: b.x, bz: b.z });
+  }
+}
+function deleteWall(id) {
+  state.walls = state.walls.filter(w => w.id !== id);
+  state.elements = state.elements.filter(el => el.wall !== id);
+}
+
+// ---- 그리기 모드 ----
+function gridStep() { return parseInt($('gridStep').value, 10) || 10; }
+function snapPoint(x, z, from, free) {
+  for (const w of state.walls) for (const [nx, nz] of [[w.ax, w.az], [w.bx, w.bz]]) {
+    if (Math.hypot(nx - x, nz - z) < Math.max(15, isoZoom * 4)) return { x: nx, z: nz, node: true };
+  }
+  const st = gridStep();
+  if (from && !free) { // 0·45·90도로 고정, 길이는 격자 단위
+    const dx = x - from.x, dz = z - from.z, L = Math.hypot(dx, dz);
+    const ang = Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) * (Math.PI / 4);
+    const diag = Math.abs(Math.cos(ang)) > 0.1 && Math.abs(Math.sin(ang)) > 0.1;
+    const Ls = Math.round(L / st) * st;
+    if (diag) { const k = Math.round(Ls / Math.SQRT2 / st) * st; return { x: from.x + Math.sign(Math.cos(ang)) * k, z: from.z + Math.sign(Math.sin(ang)) * k }; }
+    // 가로·세로 벽: 끝 좌표를 다른 벽 끝과 줄 맞춤(가까우면), 아니면 격자
+    const align = (v, key) => { let best = null; state.walls.forEach(w => [w['a' + key], w['b' + key]].forEach(c => { if (Math.abs(c - v) < 20 && (best == null || Math.abs(c - v) < Math.abs(best - v))) best = c; })); return best != null ? best : Math.round(v / st) * st; };
+    if (Math.abs(Math.cos(ang)) > 0.5) return { x: align(from.x + Math.cos(ang) * L, 'x'), z: from.z };
+    return { x: from.x, z: align(from.z + Math.sin(ang) * L, 'z') };
+  }
+  return { x: Math.round(x / st) * st, z: Math.round(z / st) * st };
+}
+function clearBuildGhost() { if (buildMode && buildMode.ghost) { scene.remove(buildMode.ghost); disposeGroup(buildMode.ghost); buildMode.ghost = null; } }
+function drawGhost(p, q) {
+  clearBuildGhost();
+  const g = new THREE.Group();
+  const dot = (pt, col) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.02, 16), new THREE.MeshBasicMaterial({ color: col })); m.position.set(pt.x / 100, 0.02, pt.z / 100); g.add(m); };
+  dot(q, q.node ? 0xffd166 : 0x35d07f);
+  if (p) {
+    dot(p, 0x35d07f);
+    const L = Math.hypot(q.x - p.x, q.z - p.z);
+    if (L > 1) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(L / 100, state.room.h / 100, TW), new THREE.MeshBasicMaterial({ color: 0x35d07f, transparent: true, opacity: 0.45, depthWrite: false }));
+      m.position.set((p.x + q.x) / 200, state.room.h / 200, (p.z + q.z) / 200);
+      m.rotation.y = -Math.atan2(q.z - p.z, q.x - p.x);
+      g.add(m);
+      const lab = makeLabelSprite(`${Math.round(L)}cm`);
+      lab.position.set((p.x + q.x) / 200, state.room.h / 100 + 0.25, (p.z + q.z) / 200);
+      g.add(lab);
+    }
+  }
+  scene.add(g); buildMode.ghost = g;
+}
+function startBuild(tool) {
+  if (placeMode) exitPlaceMode();
+  endBuild(true);
+  buildMode = { tool, start: null, ghost: null };
+  $('cancelPlace').textContent = '✔ 그리기 끝내기';
+  $('cancelPlace').classList.add('show');
+  $('btnDraw').classList.toggle('primary', tool === 'draw');
+  $('btnErase').classList.toggle('primary', tool === 'erase');
+  say(tool === 'draw' ? '바닥을 탭해 벽 시작점 → 다음 점을 탭할 때마다 벽이 이어져요. 0·45·90도로 고정(Shift는 자유 각도). 같은 점을 두 번 탭하거나 Esc로 끊어요.'
+                      : '지울 벽을 탭하세요. 그 벽의 문·창문도 같이 지워져요.', 9000);
+}
+function endBuild(silent) {
+  if (!buildMode) return;
+  clearBuildGhost(); buildMode = null;
+  $('cancelPlace').classList.remove('show'); $('cancelPlace').textContent = '❌ 배치 취소';
+  $('btnDraw').classList.remove('primary'); $('btnErase').classList.remove('primary');
+  if (!silent) say('벽 편집을 마쳤어요.');
+}
+function buildMove(e) {
+  if (!buildMode || buildMode.tool !== 'draw') return;
+  const h = planeHitCm(ndcFromEvent(e)); if (!h) return;
+  drawGhost(buildMode.start, snapPoint(h.x, h.z, buildMode.start, e.shiftKey));
+}
+function buildTap(e) {
+  const ndc = ndcFromEvent(e);
+  if (buildMode.tool === 'erase') {
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(collectWallMeshes(), false);
+    if (!hits.length) { say('벽 위를 탭하세요.'); return; }
+    const id = hits[0].object.userData.wallId;
+    const n = state.elements.filter(el => el.wall === id).length;
+    if (n && !confirm(`이 벽에 붙은 요소 ${n}개도 같이 지워져요. 지울까요?`)) return;
+    pushUndo(); deleteWall(id); buildRoom(); renderElemList(); save(); say('벽을 지웠어요. 잘못 지웠으면 ↶ 되돌리기.');
+    return;
+  }
+  const h = planeHitCm(ndc); if (!h) return;
+  const q = snapPoint(h.x, h.z, buildMode.start, e.shiftKey);
+  const p = buildMode.start;
+  if (!p) { buildMode.start = q; drawGhost(null, q); return; }
+  if (Math.hypot(q.x - p.x, q.z - p.z) < 20) { buildMode.start = null; clearBuildGhost(); say('벽 잇기를 끊었어요. 새 시작점을 탭하세요.'); return; }
+  pushUndo(); addWall(p, q); buildRoom(); save();
+  const rooms = roomsCache.length;
+  buildMode.start = q.node ? null : q; // 기존 벽 끝에 닿으면 잇기를 멈춤(방이 닫힘)
+  if (q.node) { clearBuildGhost(); say(`벽이 이어졌어요. 방 ${rooms}개 인식.`); } else drawGhost(q, q);
+}
+$('btnDraw').addEventListener('click', () => buildMode && buildMode.tool === 'draw' ? endBuild() : startBuild('draw'));
+$('btnErase').addEventListener('click', () => buildMode && buildMode.tool === 'erase' ? endBuild() : startBuild('erase'));
+$('btnUndo').addEventListener('click', undo);
+$('btnWallMode').addEventListener('click', () => {
+  wallViewMode = { cut: 'up', up: 'down', down: 'cut' }[wallViewMode];
+  $('btnWallMode').textContent = { cut: '🧱 잘라보기', up: '🧱 벽 세움', down: '🧱 벽 낮춤' }[wallViewMode];
+});
+
+// ---- 평면도 밑그림(이미지를 실제 크기로 바닥에 깔고 그 위에 벽을 따라 그림) ----
+function buildPlanMesh() {
+  if (planMesh) { scene.remove(planMesh); disposeGroup(planMesh); planMesh = null; }
+  const pl = state.plan;
+  if (!pl || !pl.src || !pl.w) return;
+  const tex = new THREE.TextureLoader().load(pl.src, t => {
+    const ar = t.image.height / t.image.width;
+    planMesh.scale.set(1, ar, 1);
+  });
+  tex.encoding = THREE.sRGBEncoding;
+  planMesh = new THREE.Mesh(new THREE.PlaneGeometry(pl.w / 100, pl.w / 100),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: pl.opacity ?? 0.6, depthWrite: false }));
+  planMesh.rotation.x = -Math.PI / 2;
+  planMesh.position.set((pl.x || 0) / 100, 0.003, (pl.z || 0) / 100);
+  planMesh.renderOrder = 1;
+  scene.add(planMesh);
+}
+$('planFile').addEventListener('change', e => {
+  const f = e.target.files && e.target.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    state.plan = { src: rd.result, w: parseFloat($('planW').value) || 1000, opacity: parseFloat($('planOp').value) || 0.6, x: 0, z: 0 };
+    buildPlanMesh(); save(); say('평면도를 깔았어요. 실제 가로 길이(cm)를 맞춘 뒤 ✏️ 벽 그리기로 따라 그려요.', 7000);
+  };
+  rd.readAsDataURL(f); e.target.value = '';
+});
+$('planW').addEventListener('change', () => { if (state.plan) { state.plan.w = parseFloat($('planW').value) || state.plan.w; buildPlanMesh(); save(); } });
+$('planOp').addEventListener('input', () => { if (state.plan) { state.plan.opacity = parseFloat($('planOp').value); if (planMesh) planMesh.material.opacity = state.plan.opacity; } });
+$('planOp').addEventListener('change', save);
+$('planClear').addEventListener('click', () => { state.plan = null; buildPlanMesh(); save(); say('평면도를 치웠어요.'); });
+if (state.plan) { $('planW').value = state.plan.w; $('planOp').value = state.plan.opacity ?? 0.6; }
+
 animate();
 
 // ================= 테스트 훅 =================
@@ -1480,10 +1830,12 @@ window.rp = {
     const r = renderer.domElement.getBoundingClientRect();
     return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
   },
-  wallBoxDims: () => wallGroups.map(g => {
-    let d = null; if (g) g.traverse(c => { if (c.isMesh && c.geometry.parameters) d = [c.geometry.parameters.width, c.geometry.parameters.height, c.geometry.parameters.depth]; });
-    return d ? d.map(n => Math.round(n * 100) / 100) : null;
-  }),
+  wallBoxDims: () => state.walls.map(w => { const m = wallGroups[w.id] && wallGroups[w.id].userData.full; const p = m && m.geometry.parameters; return p ? [p.width, p.height, p.depth].map(n => Math.round(n * 100) / 100) : null; }),
+  rooms: () => roomsCache.map(r => ({ n: r.poly.length, area: Math.round(r.area) })),
+  addWall: (ax, az, bx, bz) => { pushUndo(); addWall({ x: ax, z: az }, { x: bx, z: bz }); buildRoom(); save(); return state.walls.length; },
+  undo: () => undo(),
+  build: tool => tool ? startBuild(tool) : endBuild(true),
+  wallVis: () => Object.assign({}, wallVisible),
   addItem: (name, w, d, h, photo, color) => addFurniture(name, w, d, h, photo || null, color || null),
   removeItem: id => deleteItem(id),
   moveItem: (id, x, z) => {
@@ -1498,7 +1850,7 @@ window.rp = {
   addElement: (type, o) => {
     const dft = EL_DEFAULTS[type] || EL_DEFAULTS.door;
     const el = Object.assign({
-      id: nextId('e'), type, wall: 0, t: state.room.w / 2,
+      id: nextId('e'), type, wall: state.walls[0].id, t: wallGeom(state.walls[0]).L / 2, side: 1,
       w: dft.w, h: dft.h, sill: dft.sill, color: '#8a5a33'
     }, o || {});
     if (type === 'builtIn' && el.depth == null) el.depth = dft.depth;
@@ -1510,6 +1862,7 @@ window.rp = {
   deleteElement: id => deleteElement(id),
   setRoom: (w, d, h) => {
     state.room.w = w; state.room.d = d; state.room.h = h;
+    state.walls = rectWalls(w, d); state.elements = state.elements.filter(el => /^w[NESW]$/.test(el.wall));
     buildRoom();
     state.items.forEach(it => { pullToCenter(it); const g = itemGroups[it.id]; if (g) g.position.set(it.x / 100, 0, it.z / 100); });
     fitZoom(); resize(); fillRoomForm(); save();
