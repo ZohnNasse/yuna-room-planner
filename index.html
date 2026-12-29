@@ -1050,8 +1050,10 @@ renderer.domElement.addEventListener('pointermove', e => {
     if (panState) {
       const hit = planeHitCm(ndcFromEvent(e));
       if (hit) {
-        camTarget.x = panState.tx + (panState.hx - hit.x / 100);
-        camTarget.z = panState.tz + (panState.hz - hit.z / 100);
+        // 잡은 바닥 점(hx,hz)이 손가락 아래에 계속 있도록 '지금 카메라 기준' 차이만큼 옮김.
+        // (예전: 시작 위치 + 차이 → 이미 움직인 카메라로 잰 차이를 다시 더해 한 칸씩 되돌아가며 떨림)
+        camTarget.x += panState.hx - hit.x / 100;
+        camTarget.z += panState.hz - hit.z / 100;
         clampCamTarget();
       }
       return;
