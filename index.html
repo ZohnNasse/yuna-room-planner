@@ -95,6 +95,17 @@
   button.primary { background: #ffd166; color: #22252a; border-color: #ffd166; font-weight: 700; width: 100%; margin-top: 9px; }
   button.danger { background: transparent; color: #ff8f8f; border-color: #5a3a3a; padding: 2px 8px; font-size: 12px; }
   button.mini { padding: 3px 8px; font-size: 12px; }
+  /* v4 건축 메뉴 */
+  .note { font-size: 11px; color: #8a9099; line-height: 1.5; margin: 6px 0 2px; }
+  .toolRow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 9px; }
+  .toolRow button { padding: 8px 2px; font-size: 12.5px; white-space: nowrap; }
+  button.on { background: #3a3313; border-color: #ffd166; color: #ffd166; font-weight: 700; }
+  .btnRow { display: flex; gap: 6px; margin-top: 8px; }
+  .btnRow button { flex: 1; }
+  details.sub { border: 1px solid #34373c; border-radius: 8px; padding: 7px 10px; margin-top: 9px; background: #1d1f23; }
+  details.sub summary { font-size: 12.5px; color: #cfd3d8; font-weight: 600; }
+  button.full { width: 100%; margin-top: 9px; }
+  input[type=range] { width: 100%; accent-color: #ffd166; margin-top: 8px; }
   .stepper { display: flex; gap: 4px; align-items: center; }
   .stepper input { flex: 1; }
   #photoPrev { max-width: 100%; max-height: 80px; margin-top: 6px; border-radius: 6px; display: none; }
@@ -164,13 +175,13 @@
 
   <div id="sidebar">
     <h1>🛋️ 유나 방 배치기</h1>
-    <p class="desc">아이소메트릭 뷰에서 방·문·창문·빌트인·가구를 배치해요. 모든 요소는 색을 고를 수 있고, 가구는 cm 단위로 세밀하게 움직여. 참고 이미지는 좌측 패널에 띄울 수 있어.</p>
+    <p class="desc">벽을 그려 집 구조를 만들고, 문·창문·가구를 cm 단위로 배치해요.</p>
 
     <details open>
-      <summary>방 · 벽 그리기 (건축)</summary>
-      <div class="row3">
-        <button id="btnDraw">✏️ 벽 그리기</button>
-        <button id="btnErase">🧽 벽 지우기</button>
+      <summary>방 · 벽 그리기</summary>
+      <div class="toolRow">
+        <button id="btnDraw">✏️ 그리기</button>
+        <button id="btnErase">🧽 지우기</button>
         <button id="btnUndo">↶ 되돌리기</button>
       </div>
       <div class="row3">
@@ -178,24 +189,34 @@
         <div><label>천장 높이 (cm)</label><input type="number" id="roomH" min="180" max="600" step="10"></div>
       </div>
       <div class="colorRow"><span>벽 색</span><input type="color" id="wallColor"><span>바닥 색</span><input type="color" id="floorColor"></div>
-      <div class="note" style="margin-top:6px">직사각형 방으로 새로 시작 (지금 벽을 모두 바꿈)</div>
-      <div class="row3">
-        <div><label>가로 (cm)</label><input type="number" id="roomW" min="100" max="3000" step="10"></div>
-        <div><label>세로 (cm)</label><input type="number" id="roomD" min="100" max="3000" step="10"></div>
-      </div>
-      <button id="applyRoom">▭ 직사각형 방 만들기</button>
-      <div class="note" style="margin-top:8px">평면도 밑그림 — 네이버부동산 등의 평면도 이미지를 바닥에 깔고 따라 그려요</div>
-      <input type="file" id="planFile" accept="image/*" style="display:none">
-      <div class="row3">
-        <button id="planPick" onclick="document.getElementById('planFile').click()">🗺 이미지 불러오기</button>
-        <div><label>실제 가로 (cm)</label><input type="number" id="planW" value="1000" step="10"></div>
-        <div><label>투명도</label><input type="range" id="planOp" min="0.1" max="1" step="0.05" value="0.6"></div>
-      </div>
-      <button id="planClear">평면도 치우기</button>
+
+      <details class="sub">
+        <summary>▭ 직사각형 방으로 새로 시작</summary>
+        <div class="note">지금 그린 벽을 모두 지우고 직사각형 방 하나로 바꿔요.</div>
+        <div class="row3">
+          <div><label>가로 (cm)</label><input type="number" id="roomW" min="100" max="3000" step="10"></div>
+          <div><label>세로 (cm)</label><input type="number" id="roomD" min="100" max="3000" step="10"></div>
+        </div>
+        <button id="applyRoom" class="full">만들기</button>
+      </details>
+
+      <details class="sub">
+        <summary>🗺 평면도 밑그림</summary>
+        <div class="note">평면도 이미지를 실제 크기로 바닥에 깔고, 그 위를 따라 벽을 그려요.</div>
+        <input type="file" id="planFile" accept="image/*" style="display:none">
+        <div class="btnRow">
+          <button id="planPick" onclick="document.getElementById('planFile').click()">이미지 불러오기</button>
+          <button id="planClear">치우기</button>
+        </div>
+        <div class="row3">
+          <div><label>실제 가로 (cm)</label><input type="number" id="planW" value="1000" step="10"></div>
+          <div><label>투명도</label><input type="range" id="planOp" min="0.1" max="1" step="0.05" value="0.6"></div>
+        </div>
+      </details>
     </details>
 
     <details open>
-      <summary>구조 요소 (문·창문·통창·빌트인·콘센트·스위치)</summary>
+      <summary>문·창문 (구조 요소)</summary>
       <div class="row3">
         <div><label>종류</label>
           <select id="elType">
@@ -1740,8 +1761,8 @@ function startBuild(tool) {
   buildMode = { tool, start: null, ghost: null };
   $('cancelPlace').textContent = '✔ 그리기 끝내기';
   $('cancelPlace').classList.add('show');
-  $('btnDraw').classList.toggle('primary', tool === 'draw');
-  $('btnErase').classList.toggle('primary', tool === 'erase');
+  $('btnDraw').classList.toggle('on', tool === 'draw');
+  $('btnErase').classList.toggle('on', tool === 'erase');
   say(tool === 'draw' ? '바닥을 탭해 벽 시작점 → 다음 점을 탭할 때마다 벽이 이어져요. 0·45·90도로 고정(Shift는 자유 각도). 같은 점을 두 번 탭하거나 Esc로 끊어요.'
                       : '지울 벽을 탭하세요. 그 벽의 문·창문도 같이 지워져요.', 9000);
 }
@@ -1749,7 +1770,7 @@ function endBuild(silent) {
   if (!buildMode) return;
   clearBuildGhost(); buildMode = null;
   $('cancelPlace').classList.remove('show'); $('cancelPlace').textContent = '❌ 배치 취소';
-  $('btnDraw').classList.remove('primary'); $('btnErase').classList.remove('primary');
+  $('btnDraw').classList.remove('on'); $('btnErase').classList.remove('on');
   if (!silent) say('벽 편집을 마쳤어요.');
 }
 function buildMove(e) {
