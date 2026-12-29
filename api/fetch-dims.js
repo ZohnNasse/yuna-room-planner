@@ -2,6 +2,7 @@
 // 쇼핑몰 제품 페이지의 JSON-LD(schema.org Product)에서 치수(cm)를 추출한다.
 // 실측 근거: 이케아 KR 상품 페이지는 초기 HTML의 ld+json에 depth/height/"39 cm" 형태 보유 (2026-12-28 KALLAX 203.518.84).
 // vercel.json의 rewrite로 /fetch-dims → /api/fetch-dims 매핑 (로컬 server.py와 동일 경로 유지)
+const { textDims, ogTitle } = require('./_textdims.js');
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36';
 const MAX_HTML = 3 * 1024 * 1024;
 
@@ -38,6 +39,23 @@ function firstNum(obj, keys) {
   return null;
 }
 
+// 이케아 제품이면 3D 모델(GLB) URL을 찾는다: 페이지 HTML에 박힌 dimma URL → 없으면 rotera 리소스 JSON. 실패해도 치수 응답엔 영향 없음
+const GLB_RE = /https:\/\/web-api\.ikea\.com\/dimma\/assets\/[^"'\s\\]+?\.glb(?:\?[^"'\s\\]*)?/;
+async function ikeaModel(html, pageUrl) {
+  if (!/(^|\.)ikea\.com$/i.test(pageUrl.hostname)) return null;
+  const m = html.replace(/\\u002F/gi, '/').replace(/\\\//g, '/').match(GLB_RE);
+  if (m) return m[0];
+  const no = (pageUrl.pathname.match(/[sS]?(\d{8})\/?$/) || [])[1];
+  if (!no) return null;
+  try {
+    const r = await fetch(`https://www.ikea.com/global/assets/rotera/resources/${no}.json`, { headers: { 'User-Agent': UA, 'Accept': '*/*' } });
+    if (!r.ok) return null;
+    const j = JSON.stringify(await r.json()).replace(/\\\//g, '/');
+    const g = j.match(GLB_RE) || j.match(/https:[^"\s]+?\.glb[^"\s]*/);
+    return g ? g[0] : null;
+  } catch (e) { return null; }
+}
+
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   try {
@@ -57,6 +75,8 @@ module.exports = async (req, res) => {
       if (buf.length > MAX_HTML) return res.status(422).json({ ok: false, error: 'page too large' });
       html = buf.toString('utf8');
     } finally { clearTimeout(timer); }
+    const model = await ikeaModel(html, p);
+    const send = (code, obj) => res.status(code).json(model ? Object.assign(obj, { model }) : obj);
 
     const blocks = html.match(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi) || [];
     for (const b of blocks) {
@@ -69,7 +89,11 @@ module.exports = async (req, res) => {
       const d = firstNum(prod, ['depth', 'Depth']);
       const h = firstNum(prod, ['height', 'Height']);
       if (w == null && d == null && h == null) continue;
-      return res.status(200).json({
+      if (w == null || d == null || h == null) { // 일부만 있으면 본문에서 보충
+        const t = textDims(html);
+        if (t) return send(200, { ok: true, name: typeof prod.name === 'string' ? prod.name.slice(0, 80) : null, w: w ?? t.w, d: d ?? t.d, h: h ?? t.h, src: 'jsonld+' + t.src });
+      }
+      return send(200, {
         ok: true,
         name: typeof prod.name === 'string' ? prod.name.slice(0, 80) : null,
         color: typeof prod.color === 'string' ? prod.color : null,
@@ -77,7 +101,9 @@ module.exports = async (req, res) => {
         w, d, h,
       });
     }
-    return res.status(422).json({ ok: false, error: 'no structured dimensions on this page (JSON-LD Product 없음)' });
+    const t = textDims(html); // JSON-LD가 없으면 본문 표기(W×D×H, 가로·세로·높이, 사이즈 A×B×C)에서 찾음
+    if (t) return send(200, { ok: true, name: ogTitle(html), w: t.w, d: t.d, h: t.h, src: t.src });
+    return send(422, { ok: false, error: 'no dimensions found on this page (JSON-LD·본문 치수 표기 없음)' });
   } catch (e) {
     res.status(422).json({ ok: false, error: 'fetch failed: ' + e.message });
   }
